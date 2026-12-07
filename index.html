@@ -308,7 +308,7 @@ const ASET = {
 
   // Gambar / texture
   banner:      { file: 'banner.png' },
-  lantai:      { file: 'lantai.jpg',    ulang: [4, 3] },
+  lantai:      { file: 'lantai.png',    ulang: [4, 3] },,
   dinding:     { file: 'textures/dinding.jpg',   ulang: [30, 1] }
 };
 
@@ -630,6 +630,8 @@ AFRAME.registerComponent('sim', {
       box(W, coneB, .42, .05, .42, p[0], .025, p[1]);
     });
 
+
+   
     // LUBANG di lantai (bahaya tersembunyi)
     this.holeGroup = new T.Group(); this.holeGroup.position.set(HOLE.x, 0, HOLE.z); this.world.add(this.holeGroup); W = this.holeGroup;
     const hs = new T.Shape();
