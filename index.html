@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulasi K3 VR - Mobile Scaffolding</title>
+<script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",Roboto,Arial,sans-serif}
+  #card{position:fixed;top:16px;left:16px;z-index:20;width:330px;background:rgba(14,27,42,.92);
+        color:#fff;border-radius:14px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  #card .head{background:#ff7a1a;padding:12px 16px;font-weight:700;letter-spacing:.4px;font-size:14px;color:#1b1b1b}
+  #card .body{padding:14px 16px 16px}
+  #steps{display:flex;gap:6px;margin-bottom:12px}
+  #steps span{flex:1;height:5px;border-radius:3px;background:#3a4a5c}
+  #steps span.on{background:#ffb020}
+  #msg{font-size:13.5px;line-height:1.5;margin:0 0 12px;min-height:40px}
+  #hold{width:100%;border:0;border-radius:10px;padding:13px;font-weight:700;font-size:14px;cursor:pointer;
+        background:#ffb020;color:#1b1b1b;user-select:none;display:none}
+  #hold:active{background:#ff8a1a}
+  #bar{height:8px;background:#2b3a4b;border-radius:5px;margin-top:10px;overflow:hidden;display:none}
+  #bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ffb020,#ff6a1a)}
+  #assetInfo{margin-top:10px;display:flex;flex-wrap:wrap;gap:5px}
+  #assetInfo span{font-size:11px;padding:3px 7px;border-radius:10px;background:#2b3a4b;color:#9fb2c6}
+  #assetInfo span.ok{background:#1f6b43;color:#d8ffe8}
+  #card small{display:block;margin-top:12px;color:#9fb2c6;font-size:11.5px;line-height:1.45}
+</style>
+
+<script>
+/* =====================================================================
+   SIMULASI K3 VR - MOBILE SCAFFOLDING (V2)
+   Peserta (first person) mendorong scaffolding atas permintaan rekan
+   yang masih di atas. Roda masuk lubang lantai -> scaffolding roboh.
+   ===================================================================== */
+const T = THREE;
+const BOX = new T.BoxGeometry(1, 1, 1);
+const CYL = new T.CylinderGeometry(1, 1, 1, 10);
+const SPH = new T.SphereGeometry(1, 16, 12);
+const matCache = {};
+function M(color, o){
+  const key = color + JSON.stringify(o || {});
+  if (!matCache[key]) matCache[key] = new T.MeshStandardMaterial(Object.assign({color: color, roughness: .65, metalness: .05}, o || {}));
+  return matCache[key];
+}
+function box(g, mat, w, h, d, x, y, z){
+  const m = new T.Mesh(BOX, mat); m.scale.set(w, h, d); m.position.set(x, y, z); g.add(m); return m;
+}
+function tube(g, mat, a, b, r){
+  const A = new T.Vector3(a[0], a[1], a[2]), B = new T.Vector3(b[0], b[1], b[2]);
+  const d = B.clone().sub(A), m = new T.Mesh(CYL, mat);
+  m.scale.set(r, d.length(), r);
+  m.position.copy(A).add(B).multiplyScalar(.5);
+  m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize());
+  g.add(m); return m;
+}
+function canvas(w, h, draw){
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); return c;
+}
+function texture(c, rx, ry){
+  const t = new T.CanvasTexture(c);
+  if ('colorSpace' in t) t.colorSpace = T.SRGBColorSpace;
+  t.anisotropy = 4;
+  if (rx){ t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rx, ry); }
+  return t;
+}
+function rrect(x, c, y, w, h, r){
+  x.beginPath(); x.moveTo(c + r, y); x.arcTo(c + w, y, c + w, y + h, r); x.arcTo(c + w, y + h, c, y + h, r);
+  x.arcTo(c, y + h, c, y, r); x.arcTo(c, y, c + w, y, r); x.closePath();
+}
+function wrapText(x, text, px, py, maxW, lh){
+  const words = text.split(' '); let line = '', y = py;
+  for (let i = 0; i < words.length; i++){
+    const test = line + words[i] + ' ';
+    if (x.measureText(test).width > maxW && line){ x.fillText(line.trim(), px, y); line = words[i] + ' '; y += lh; }
+    else line = test;
+  }
+  x.fillText(line.trim(), px, y); return y + lh;
+}
+const ease = {
+  inQ: t => t * t,
+  inOut: t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2,
+  out: t => 1 - (1 - t) * (1 - t)
+};
+const clamp01 = v => Math.max(0, Math.min(1, v));
+
+/* ---------------- TEXTURES ---------------- */
+function makeTextures(){
+  const tx = {};
+  // Dinding seng gelombang (corrugated)
+  tx.wall = texture(canvas(256, 64, (x, w, h) => {
+    const g = x.createLinearGradient(0, 0, 64, 0);
+    g.addColorStop(0, '#b9c0c3'); g.addColorStop(.25, '#d6dbdd'); g.addColorStop(.5, '#c4cacd');
+    g.addColorStop(.62, '#a7afb3'); g.addColorStop(.8, '#cfd4d6'); g.addColorStop(1, '#b9c0c3');
+    for (let i = 0; i < 4; i++){ x.save(); x.translate(i * 64, 0); x.fillStyle = g; x.fillRect(0, 0, 64, h); x.restore(); }
+  }), 30, 1);
+  // Lantai beton epoxy
+  tx.floor = texture(canvas(512, 512, (x, w, h) => {
+    x.fillStyle = '#8f989c'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 9000; i++){
+      const v = 120 + Math.random() * 50 | 0;
+      x.fillStyle = `rgba(${v},${v + 6},${v + 9},${Math.random() * .18})`;
+      x.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+    }
+    x.strokeStyle = 'rgba(70,78,82,.35)'; x.lineWidth = 2;
+    x.strokeRect(0, 0, w, h);
+  }), 10, 8);
+  // Kayu pallet
+  tx.wood = texture(canvas(256, 128, (x, w, h) => {
+    x.fillStyle = '#a88355'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 6; i++){
+      x.fillStyle = i % 2 ? '#b48f60' : '#9c784b'; x.fillRect(0, i * 22, w, 18);
+      x.fillStyle = 'rgba(60,40,20,.35)'; x.fillRect(0, i * 22 + 18, w, 4);
+    }
+  }));
+  // Banner "AWAS ADA PEKERJAAN DIATAS"
+  tx.banner = texture(canvas(512, 900, (x, w, h) => {
+    x.fillStyle = '#f7d21e'; x.fillRect(0, 0, w, h);
+    x.fillStyle = '#ffffff'; x.fillRect(40, 30, w - 80, 80);
+    x.fillStyle = '#1f9d55'; x.beginPath(); x.arc(110, 70, 26, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#fff'; x.fillRect(98, 52, 24, 36); x.fillRect(92, 58, 36, 24);
+    x.fillStyle = '#1f9d55'; x.fillRect(106, 58, 8, 24); x.fillRect(98, 66, 24, 8);
+    x.fillStyle = '#d8232a'; x.font = 'bold 40px Arial'; x.fillText('SAFETY FIRST', 150, 85);
+    x.textAlign = 'center'; x.lineJoin = 'round';
+    x.font = 'bold 96px Arial Black, Arial'; x.lineWidth = 12; x.strokeStyle = '#fff';
+    x.strokeText('AWAS..!!!', w / 2, 220); x.fillStyle = '#e0242b'; x.fillText('AWAS..!!!', w / 2, 220);
+    x.font = 'bold 52px Arial'; x.lineWidth = 9;
+    x.strokeText('ADA PEKERJAAN', w / 2, 300); x.fillText('ADA PEKERJAAN', w / 2, 300);
+    x.strokeText('DIATAS', w / 2, 360); x.fillText('DIATAS', w / 2, 360);
+    // ikon: helm + tangan
+    x.fillStyle = '#2f6fd6';
+    x.beginPath(); x.arc(300, 560, 90, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#f7d21e'; x.fillRect(200, 548, 200, 22);
+    x.fillStyle = '#2f6fd6'; x.beginPath(); x.arc(300, 548, 100, Math.PI, 0); x.fill();
+    x.fillStyle = '#f7d21e'; x.fillRect(190, 545, 230, 14);
+    x.fillStyle = '#2f6fd6';
+    x.beginPath(); x.moveTo(110, 720); x.lineTo(150, 420); x.lineTo(185, 420); x.lineTo(190, 600);
+    x.lineTo(330, 660); x.lineTo(330, 720); x.closePath(); x.fill();
+    rrect(x, 140, 380, 44, 70, 20); x.fill();
+    // garis bahaya + teks
+    for (let i = 0; i < 3; i++){
+      x.fillStyle = '#e0242b';
+      x.beginPath(); x.moveTo(30, 760 + i * 40); x.lineTo(90, 760 + i * 40); x.lineTo(70, 785 + i * 40); x.lineTo(30, 785 + i * 40); x.fill();
+      x.beginPath(); x.moveTo(w - 30, 760 + i * 40); x.lineTo(w - 90, 760 + i * 40); x.lineTo(w - 70, 785 + i * 40); x.lineTo(w - 30, 785 + i * 40); x.fill();
+    }
+    x.fillStyle = '#ffffff'; rrect(x, 105, 755, 302, 112, 10); x.fill();
+    x.fillStyle = '#16233a'; x.font = 'bold 44px Arial';
+    x.fillText('BAHAYA', w / 2, 803); x.fillText('KEJATUHAN', w / 2, 852);
+    x.strokeStyle = '#e0242b'; x.lineWidth = 10; x.strokeRect(5, 5, w - 10, h - 10);
+  }));
+  return tx;
+}
+
+/* ---------------- WORKER MODEL ---------------- */
+function makeWorker(){
+  const g = new T.Group();
+  const navy = M('#26364a'), vest = M('#f0782a'), refl = M('#e8eef0', {roughness: .3}),
+        skin = M('#c99a74'), black = M('#1d2023'), white = M('#f4f4f0', {roughness: .35}), strap = M('#1b1b1b');
+  [-.1, .1].forEach(sx => {
+    box(g, black, .13, .1, .27, sx, .05, .03);
+    const leg = new T.Mesh(CYL, navy); leg.scale.set(.075, .8, .075); leg.position.set(sx, .5, 0); g.add(leg);
+  });
+  box(g, navy, .34, .18, .22, 0, .93, 0);
+  box(g, vest, .42, .56, .25, 0, 1.28, 0);
+  box(g, refl, .43, .045, .26, 0, 1.15, 0);
+  box(g, refl, .43, .045, .26, 0, 1.36, 0);
+  box(g, strap, .05, .56, .27, -.11, 1.28, 0);
+  box(g, strap, .05, .56, .27, .11, 1.28, 0);
+  const neck = new T.Mesh(CYL, skin); neck.scale.set(.05, .08, .05); neck.position.set(0, 1.59, 0); g.add(neck);
+  const head = new T.Mesh(SPH, skin); head.scale.set(.11, .125, .115); head.position.set(0, 1.7, 0); g.add(head);
+  const hel = new T.Mesh(new T.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), white);
+  hel.scale.set(.14, .12, .15); hel.position.set(0, 1.74, 0); g.add(hel);
+  const brim = new T.Mesh(CYL, white); brim.scale.set(.16, .012, .17); brim.position.set(0, 1.74, .02); g.add(brim);
+  g.arms = [];
+  [-1, 1].forEach(s => {
+    const a = new T.Group(); a.position.set(s * .26, 1.5, 0);
+    const up = new T.Mesh(CYL, vest); up.scale.set(.058, .32, .058); up.position.y = -.16; a.add(up);
+    const fo = new T.Mesh(CYL, navy); fo.scale.set(.05, .28, .05); fo.position.y = -.45; a.add(fo);
+    const gl = new T.Mesh(SPH, M('#3a3f44')); gl.scale.set(.055, .065, .055); gl.position.y = -.62; a.add(gl);
+    g.add(a); g.arms.push(a);
+  });
+  return g;
+}
+
+/* ---------------- UI PANEL (canvas) ---------------- */
+function drawPanel(c, p){
+  const x = c.getContext('2d'), w = c.width, h = c.height;
+  x.clearRect(0, 0, w, h);
+  x.fillStyle = 'rgba(13,26,40,.95)'; rrect(x, 0, 0, w, h, 34); x.fill();
+  x.save(); rrect(x, 0, 0, w, h, 34); x.clip();
+  x.fillStyle = p.accent || '#ff7a1a'; x.fillRect(0, 0, w, 112);
+  x.restore();
+  x.fillStyle = '#16202b'; x.font = 'bold 26px Segoe UI, Arial'; x.fillText(p.tag || 'SIMULASI K3 VR', 48, 44);
+  x.font = 'bold 44px Segoe UI, Arial'; x.fillText(p.title, 48, 92);
+  let y = 172;
+  (p.blocks || []).forEach(b => {
+    if (b.head){ x.fillStyle = b.color || '#ffb020'; x.font = 'bold 30px Segoe UI, Arial'; x.fillText(b.head, 48, y); y += 46; }
+    (b.lines || []).forEach(l => {
+      x.font = '28px Segoe UI, Arial'; x.fillStyle = '#e8eef4';
+      if (b.bullet){ x.fillStyle = b.color || '#ffb020'; x.beginPath(); x.arc(60, y - 9, 7, 0, Math.PI * 2); x.fill(); x.fillStyle = '#e8eef4'; }
+      y = wrapText(x, l, b.bullet ? 82 : 48, y, w - (b.bullet ? 130 : 96), 40);
+    });
+    y += 18;
+  });
+  if (p.progress !== undefined){
+    x.fillStyle = '#2b3a4b'; rrect(x, 48, y, w - 96, 26, 13); x.fill();
+    x.fillStyle = '#ffb020'; rrect(x, 48, y, Math.max(26, (w - 96) * p.progress), 26, 13); x.fill();
+    x.fillStyle = '#9fb2c6'; x.font = '24px Segoe UI, Arial'; x.fillText(Math.round(p.progress * 100) + '% jarak menuju titik lampu berikutnya', 48, y + 62);
+  }
+  if (p.button){
+    const bw = 440, bh = 96, bx = (w - bw) / 2, by = h - bh - 40;
+    x.fillStyle = p.hover ? '#ffd060' : '#ffb020'; rrect(x, bx, by, bw, bh, 48); x.fill();
+    x.fillStyle = '#16202b'; x.font = 'bold 38px Segoe UI, Arial'; x.textAlign = 'center';
+    x.fillText(p.button, w / 2, by + 62); x.textAlign = 'left';
+  }
+}
+function drawBubble(c, text, alert){
+  const x = c.getContext('2d'), w = c.width, h = c.height;
+  x.clearRect(0, 0, w, h);
+  x.fillStyle = alert ? '#e0242b' : '#ffffff';
+  rrect(x, 8, 8, w - 16, h - 70, 30); x.fill();
+  x.beginPath(); x.moveTo(w / 2 - 30, h - 64); x.lineTo(w / 2 + 30, h - 64); x.lineTo(w / 2, h - 8); x.fill();
+  x.fillStyle = alert ? '#ffffff' : '#16202b'; x.textAlign = 'center';
+  x.font = (alert ? 'bold 80px' : 'bold 46px') + ' Segoe UI, Arial';
+  const lines = text.split('\n'), lh = alert ? 80 : 56, top = (h - 62) / 2 - (lines.length - 1) * lh / 2 + (alert ? 22 : 12);
+  lines.forEach((l, i) => x.fillText(l, w / 2, top + i * lh));
+  x.textAlign = 'left';
+}
+
+/* ---------------- SOUND (tanpa file) ---------------- */
+const SND = {
+  ac: null, roll: null,
+  init(){
+    if (!this.ac){ try { this.ac = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ return null; } }
+    if (this.ac.state === 'suspended') this.ac.resume();
+    return this.ac;
+  },
+  noiseBuf(sec){
+    const C = this.ac, b = C.createBuffer(1, C.sampleRate * sec, C.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b;
+  },
+  startRoll(){
+    const C = this.init(); if (!C || this.roll) return;
+    const s = C.createBufferSource(), f = C.createBiquadFilter(), g = C.createGain();
+    s.buffer = this.noiseBuf(2); s.loop = true; f.type = 'bandpass'; f.frequency.value = 260; f.Q.value = .8; g.gain.value = 0;
+    s.connect(f).connect(g).connect(C.destination); s.start(); this.roll = {s: s, g: g};
+  },
+  rollLevel(v){ if (this.roll) this.roll.g.gain.setTargetAtTime(v * .35, this.ac.currentTime, .08); },
+  stopRoll(){ if (this.roll){ try { this.roll.s.stop(); } catch(e){} this.roll = null; } },
+  thump(freq, vol, dur){
+    const C = this.init(); if (!C) return;
+    const o = C.createOscillator(), g = C.createGain();
+    o.frequency.setValueAtTime(freq, C.currentTime); o.frequency.exponentialRampToValueAtTime(freq * .4, C.currentTime + dur);
+    g.gain.setValueAtTime(vol, C.currentTime); g.gain.exponentialRampToValueAtTime(.001, C.currentTime + dur);
+    o.connect(g).connect(C.destination); o.start(); o.stop(C.currentTime + dur);
+  },
+  creak(){
+    const C = this.init(); if (!C) return;
+    const o = C.createOscillator(), f = C.createBiquadFilter(), g = C.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(90, C.currentTime); o.frequency.linearRampToValueAtTime(140, C.currentTime + 1.2);
+    f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 6; g.gain.setValueAtTime(.12, C.currentTime);
+    g.gain.exponentialRampToValueAtTime(.001, C.currentTime + 1.3);
+    o.connect(f).connect(g).connect(C.destination); o.start(); o.stop(C.currentTime + 1.3);
+  },
+  crash(){
+    const C = this.init(); if (!C) return;
+    const s = C.createBufferSource(), f = C.createBiquadFilter(), g = C.createGain();
+    s.buffer = this.noiseBuf(1.6); f.type = 'lowpass'; f.frequency.value = 2200;
+    g.gain.setValueAtTime(.9, C.currentTime); g.gain.exponentialRampToValueAtTime(.001, C.currentTime + 1.5);
+    s.connect(f).connect(g).connect(C.destination); s.start();
+    this.thump(70, .9, .8);
+  },
+  click(){ this.thump(700, .08, .08); },
+  say(text){
+    try {
+      if (!window.speechSynthesis) return;
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text); u.lang = 'id-ID'; u.rate = 1.05; speechSynthesis.speak(u);
+    } catch(e){}
+  }
+};
+
+/* =====================================================================
+   ===  ASET MILIK SENDIRI  (UBAH DI SINI SAJA)  ===
+   - Upload file ke folder "models" dan "textures" di GitHub.
+   - Nama file harus sama persis dengan yang tertulis di bawah
+     (huruf besar/kecil berpengaruh).
+   - Jika file tidak ada, simulasi otomatis memakai objek bawaan.
+   - Isi file: '' untuk menonaktifkan aset tersebut.
+   ===================================================================== */
+const ASET = {
+  // Model gudang lengkap (lantai, dinding, atap, lampu, rak).
+  // skala: 1 = model dalam meter. Jika model dari CAD dalam mm, isi 0.001
+  gudang:      { file: 'models/gudang.glb',      skala: 1,    posisi: [0, 0, 0], rotasiY: 0 },
+
+  // Model mobile scaffolding. Otomatis diperkecil/diperbesar sesuai "tinggi".
+  // tinggi      = tinggi total scaffolding termasuk guardrail (meter)
+  // lantaiKerja = tinggi platform tempat pekerja berdiri (meter)
+  // banner      = true -> banner AWAS tetap ditempel di depan scaffolding
+  scaffolding: { file: 'models/scaffolding.glb', tinggi: 6.95, lantaiKerja: 5.95, rotasiY: 0, banner: true },
+
+  // Model pekerja (dipakai untuk pekerja di atas & pekerja di lantai).
+  // animasi: nama animasi di dalam file GLB ('' = pakai animasi pertama jika ada)
+  pekerja:     { file: 'models/pekerja.glb',     tinggi: 1.75, rotasiY: 0, animasi: '' },
+
+  // Model traffic cone
+  cone:        { file: 'models/cone.glb',        tinggi: 0.7,  rotasiY: 0 },
+
+  // Gambar / texture
+  banner:      { file: 'textures/banner.png' },
+  lantai:      { file: 'textures/lantai.jpg',    ulang: [10, 8] },
+  dinding:     { file: 'textures/dinding.jpg',   ulang: [30, 1] }
+};
+
+/* ---------------- KONFIGURASI ---------------- */
+let SC_W = 1.7, SC_D = 1.24;             // ukuran scaffolding (m) - disesuaikan otomatis dgn model
+let DECK_Y = 5.95;                       // tinggi platform kerja
+const START_Z = -3.6;                    // posisi awal scaffolding
+const HOLE = {x: -SC_W / 2, z: -6.55};   // lubang di jalur roda depan-kiri
+let STOP_Z = HOLE.z + SC_D / 2;          // roda masuk lubang
+const PUSH_SPEED = .42;                  // m/detik
+const PLAYER_OFFSET = 1.25;              // jarak pemain di belakang scaffolding
+
+AFRAME.registerComponent('sim', {
+  init(){
+    this.tx = makeTextures();
+    this.world = new T.Group(); this.el.object3D.add(this.world);
+    this.buildWarehouse();
+    this.buildScaffold();
+    this.buildUI();
+    this.pushing = false; this.keyHold = false; this.btnHold = false;
+    this.bindInput();
+    this.mixers = [];
+    this.reset();
+    this.loadAssets();
+  },
+
+  /* ============ PEMUAT ASET ============ */
+  assetLog(name, ok, note){
+    this.assetStatus = this.assetStatus || {};
+    this.assetStatus[name] = ok;
+    const el = document.getElementById('assetInfo');
+    if (el){
+      el.innerHTML = Object.keys(this.assetStatus).map(k =>
+        '<span class="' + (this.assetStatus[k] ? 'ok' : 'no') + '">' + (this.assetStatus[k] ? '&#10004; ' : '&#8226; ') + k + '</span>').join('');
+    }
+    console.log('[ASET] ' + name + ': ' + (ok ? 'dipakai' : 'tidak ditemukan, pakai bawaan') + (note ? ' (' + note + ')' : ''));
+  },
+  gltfLoader(){
+    if (this._gl) return this._gl;
+    const L = new T.GLTFLoader();
+    if (T.DRACOLoader){
+      const d = new T.DRACOLoader(); d.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/'); L.setDRACOLoader(d);
+    }
+    return (this._gl = L);
+  },
+  loadGLB(cfg, name, done){
+    if (!cfg || !cfg.file){ return; }
+    this.gltfLoader().load(cfg.file, g => { done(g); this.assetLog(name, true); },
+      undefined, () => this.assetLog(name, false));
+  },
+  loadTex(cfg, name, done){
+    if (!cfg || !cfg.file){ return; }
+    new T.TextureLoader().load(cfg.file, t => {
+      if ('colorSpace' in t) t.colorSpace = T.SRGBColorSpace;
+      t.anisotropy = 4;
+      if (cfg.ulang){ t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(cfg.ulang[0], cfg.ulang[1]); }
+      done(t); this.assetLog(name, true);
+    }, undefined, () => this.assetLog(name, false));
+  },
+  // Skala, putar, lalu letakkan model: tengah X/Z = 0, dasar = 0
+  fit(obj, cfg, center){
+    obj.rotation.y = (cfg.rotasiY || 0) * Math.PI / 180;
+    obj.updateMatrixWorld(true);
+    let b = new T.Box3().setFromObject(obj), sz = new T.Vector3(); b.getSize(sz);
+    const s = cfg.tinggi ? cfg.tinggi / Math.max(sz.y, 1e-6) : (cfg.skala || 1);
+    obj.scale.setScalar(s);
+    obj.updateMatrixWorld(true);
+    b = new T.Box3().setFromObject(obj);
+    if (center){
+      const c = new T.Vector3(); b.getCenter(c);
+      obj.position.set(-c.x, -b.min.y, -c.z);
+    } else if (cfg.posisi){ obj.position.set(cfg.posisi[0], cfg.posisi[1], cfg.posisi[2]); }
+    obj.updateMatrixWorld(true);
+    return new T.Box3().setFromObject(obj);
+  },
+  playAnim(g, root, cfg){
+    if (!g.animations || !g.animations.length) return;
+    const clip = (cfg.animasi && T.AnimationClip.findByName(g.animations, cfg.animasi)) || g.animations[0];
+    const mx = new T.AnimationMixer(root); mx.clipAction(clip).play(); this.mixers.push(mx);
+  },
+  setFootprint(w, d){
+    SC_W = w; SC_D = d; HOLE.x = -w / 2; STOP_Z = HOLE.z + d / 2;
+    this.pivot.position.set(-w / 2, 0, -d / 2);
+    this.body.position.set(w / 2, 0, d / 2);
+    this.holeGroup.position.set(HOLE.x, 0, HOLE.z);
+    this.banner.position.z = d / 2 + .04;
+    this.shadow.scale.set((w + .5) / (1.7 + .5), (d + .5) / (1.24 + .5), 1);
+  },
+
+  loadAssets(){
+    const A = ASET;
+    // Gudang
+    this.loadGLB(A.gudang, 'gudang.glb', g => {
+      this.fit(g.scene, A.gudang, false);
+      this.env.visible = false; this.world.add(g.scene);
+    });
+    // Scaffolding
+    this.loadGLB(A.scaffolding, 'scaffolding.glb', g => {
+      const bb = this.fit(g.scene, A.scaffolding, true), sz = new T.Vector3(); bb.getSize(sz);
+      this.frame.visible = false; this.body.add(g.scene);
+      this.banner.visible = A.scaffolding.banner !== false;
+      DECK_Y = A.scaffolding.lantaiKerja || DECK_Y;
+      this.topWorker.position.y = DECK_Y;
+      this.bubble.position.y = DECK_Y + 2.6;
+      this.setFootprint(sz.x, sz.z);
+      if (this.state === 'intro') this.reset();
+    });
+    // Pekerja atas & pekerja lantai
+    const loadWorker = (holder, key) => this.loadGLB(A.pekerja, key, g => {
+      this.fit(g.scene, A.pekerja, true);
+      holder.clear(); holder.add(g.scene); holder.arms = null;
+      this.playAnim(g, g.scene, A.pekerja);
+    });
+    loadWorker(this.topWorker, 'pekerja.glb');
+    loadWorker(this.watcher, 'pekerja.glb (lantai)');
+    // Cone
+    this.loadGLB(A.cone, 'cone.glb', g => {
+      this.fit(g.scene, A.cone, true);
+      this.cones.visible = false;
+      this.conePos.forEach(p => { const c = g.scene.clone(true); c.position.x += p[0]; c.position.z += p[1]; this.world.add(c); });
+    });
+    // Texture
+    this.loadTex(A.banner, 'banner.png', t => {
+      this.banner.material.map = t; this.banner.material.needsUpdate = true;
+      const ratio = t.image.width / t.image.height;
+      this.banner.scale.set((2.2 * ratio) / 1.25, 1, 1);
+    });
+    this.loadTex(A.lantai, 'lantai.jpg', t => { this.floorMat.map = t; this.floorMat.needsUpdate = true; });
+    this.loadTex(A.dinding, 'dinding.jpg', t => {
+      this.wallMats.forEach(m => { const c = t.clone(); c.needsUpdate = true; m.map = c; m.needsUpdate = true; });
+    });
+  },
+
+  /* ============ GUDANG ============ */
+  buildWarehouse(){
+    this.env = new T.Group(); this.world.add(this.env);
+    let W = this.env;
+    this.floorMat = new T.MeshStandardMaterial({map: this.tx.floor, roughness: .42, metalness: .05});
+    const floor = new T.Mesh(new T.PlaneGeometry(34, 26), this.floorMat);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, -3); W.add(floor);
+
+    const wallMat = new T.MeshStandardMaterial({map: this.tx.wall, roughness: .55, metalness: .1});
+    const backWall = new T.Mesh(new T.PlaneGeometry(34, 8), wallMat); backWall.position.set(0, 4, -10.2); W.add(backWall);
+    const sideMat = wallMat.clone(); sideMat.map = this.tx.wall.clone(); sideMat.map.needsUpdate = true; sideMat.map.repeat.set(24, 1);
+    this.wallMats = [wallMat, sideMat];
+    [-15, 15].forEach(sx => {
+      const s = new T.Mesh(new T.PlaneGeometry(24, 8), sideMat);
+      s.position.set(sx, 4, -2); s.rotation.y = sx < 0 ? Math.PI / 2 : -Math.PI / 2; W.add(s);
+    });
+    const front = new T.Mesh(new T.PlaneGeometry(34, 8), sideMat); front.position.set(0, 4, 8); front.rotation.y = Math.PI; W.add(front);
+
+    const col = M('#6b7378', {roughness: .5}), dark = M('#3b4246', {roughness: .55}), girt = M('#8d969b');
+    // girt horizontal & panel atas
+    [1.6, 3.4, 5.2].forEach(y => box(W, girt, 34, .12, .1, 0, y, -10.12));
+    for (let x = -12; x <= 12; x += 6){
+      box(W, col, .4, 8.2, .4, x, 4.1, -10);
+      box(W, M('#eceeee', {roughness: .4}), 4.6, 1.15, .08, x + 3, 6.55, -10.1);
+      box(W, M('#7f888c'), 4.8, .1, .12, x + 3, 5.92, -10.06);
+      box(W, M('#7f888c'), 4.8, .1, .12, x + 3, 7.18, -10.06);
+    }
+    box(W, M('#1e9e58', {roughness: .5}), 34, .04, .22, 0, .02, -9.95);
+    box(W, M('#1e9e58', {roughness: .5}), 34, .02, .12, 0, .011, -1.2);
+
+    // atap & rangka baja gelap
+    const roof = new T.Mesh(new T.PlaneGeometry(34, 20), M('#5b6368', {roughness: .8, side: T.DoubleSide}));
+    roof.rotation.x = Math.PI / 2; roof.position.set(0, 9.6, -1); W.add(roof);
+    for (let x = -12; x <= 12; x += 6){
+      box(W, dark, .3, .55, 19, x, 9.3, -1);
+      tube(W, dark, [x, 8.1, -9.8], [x, 9.1, -7.6], .12);
+    }
+    for (let z = -9; z <= 7; z += 1.6) box(W, M('#747c81'), 34, .12, .1, 0, 9.45, z);
+
+    // lampu panjang menggantung
+    this.lamps = [];
+    [-6, 0, 6].forEach(lx => [START_Z, -7.1, -.2].forEach(lz => {
+      const g = new T.Group(); g.position.set(lx, 7.7, lz); W.add(g);
+      box(g, M('#f2f3ef', {roughness: .35}), .32, .1, 2.4, 0, 0, 0);
+      const tubeL = box(g, new T.MeshStandardMaterial({color: '#fffdf0', emissive: '#fff6d8', emissiveIntensity: .9}), .2, .03, 2.25, 0, -.055, 0);
+      [-1, 1].forEach(s => tube(g, M('#9aa3a7'), [0, .05, s * .9], [0, 1.85, s * .9], .008));
+      this.lamps.push({g: g, tube: tubeL, x: lx, z: lz});
+    }));
+    // lampu yang sedang diperbaiki: mati
+    const broken = this.lamps.find(l => l.x === 0 && l.z === START_Z);
+    broken.tube.material = M('#9a9a92');
+
+    // rak gudang abu-abu + pallet
+    const up = M('#4e565b', {roughness: .5}), beam = M('#5f686d', {roughness: .5});
+    const woodMat = new T.MeshStandardMaterial({map: this.tx.wood, roughness: .8});
+    const boxMat = M('#d9d5cc'), cart = M('#c09a6b');
+    [[6.2, -8.6], [6.2, -6.0], [6.2, -3.4]].forEach((p, bi) => {
+      const [rx, rz] = p;
+      [[0, 0], [2.6, 0], [0, 1.2], [2.6, 1.2]].forEach(o => box(W, up, .08, 3.6, .08, rx + o[0], 1.8, rz + o[1]));
+      [.35, 1.35, 2.35, 3.35].forEach((y, li) => {
+        box(W, beam, 2.66, .1, .06, rx + 1.3, y, rz);
+        box(W, beam, 2.66, .1, .06, rx + 1.3, y, rz + 1.2);
+        box(W, woodMat, 1.15, .12, 1.1, rx + .65, y + .11, rz + .6);
+        box(W, woodMat, 1.15, .12, 1.1, rx + 1.95, y + .11, rz + .6);
+        if ((li + bi) % 2 === 0) box(W, boxMat, 1.0, .45, .95, rx + .65, y + .4, rz + .6);
+        if ((li + bi) % 3 === 1) box(W, cart, .9, .55, .9, rx + 1.95, y + .45, rz + .6);
+      });
+    });
+    // pallet & box di sisi kiri
+    for (let i = 0; i < 3; i++){
+      box(W, woodMat, 1.2, .14, 1.0, -6.5, .07 + i * .16, -8.6);
+    }
+    box(W, cart, 1.0, .8, .9, -8, .4, -8.6);
+    box(W, cart, .9, .6, .8, -8, 1.1, -8.6);
+
+    // traffic cone
+    this.cones = new T.Group(); this.world.add(this.cones); W = this.cones;
+    this.conePos = [[-2.1, -2.6], [2.1, -2.6], [-2.1, -5.2], [2.1, -5.2], [-2.1, -7.8], [2.1, -7.8]];
+    const coneMat = M('#ef5a24', {roughness: .5}), coneW = M('#f2f2f2', {roughness: .3}), coneB = M('#202326');
+    const coneGeo = new T.CylinderGeometry(.035, .17, .62, 16);
+    this.conePos.forEach(p => {
+      const c = new T.Mesh(coneGeo, coneMat); c.position.set(p[0], .35, p[1]); W.add(c);
+      const band = new T.Mesh(new T.CylinderGeometry(.075, .1, .1, 16), coneW); band.position.set(p[0], .42, p[1]); W.add(band);
+      box(W, coneB, .42, .05, .42, p[0], .025, p[1]);
+    });
+
+    // LUBANG di lantai (bahaya tersembunyi)
+    this.holeGroup = new T.Group(); this.holeGroup.position.set(HOLE.x, 0, HOLE.z); this.world.add(this.holeGroup); W = this.holeGroup;
+    const hs = new T.Shape();
+    [[-.26, -.18], [-.05, -.24], [.2, -.2], [.27, .02], [.18, .21], [-.08, .24], [-.25, .14]].forEach((p, i) => i ? hs.lineTo(p[0], p[1]) : hs.moveTo(p[0], p[1]));
+    const rim = new T.Mesh(new T.ShapeGeometry(hs), M('#6c7478', {roughness: .9}));
+    rim.rotation.x = -Math.PI / 2; rim.scale.set(1.18, 1.18, 1); rim.position.set(0, .004, 0); W.add(rim);
+    const hole = new T.Mesh(new T.ShapeGeometry(hs), M('#121517', {roughness: 1}));
+    hole.rotation.x = -Math.PI / 2; hole.position.set(0, .007, 0); W.add(hole);
+    // penanda (muncul saat evaluasi)
+    this.holeMark = new T.Mesh(new T.RingGeometry(.4, .47, 40), new T.MeshBasicMaterial({color: '#ff2a2a', transparent: true}));
+    this.holeMark.rotation.x = -Math.PI / 2; this.holeMark.position.set(0, .02, 0); W.add(this.holeMark);
+
+    // pekerja lain di lantai (pengamat)
+    const w2 = makeWorker(); w2.arms[0].rotation.x = -.2; w2.arms[1].rotation.x = -.2;
+    this.watcher = new T.Group(); this.watcher.add(w2);
+    this.watcher.position.set(-2.9, 0, -4.4); this.watcher.rotation.y = .9; this.world.add(this.watcher);
+  },
+
+  /* ============ SCAFFOLDING ============ */
+  buildScaffold(){
+    const root = new T.Group(); this.world.add(root); this.scRoot = root;
+    const pivot = new T.Group(); pivot.position.set(-SC_W / 2, 0, -SC_D / 2); root.add(pivot); this.pivot = pivot;
+    const body = new T.Group(); body.position.set(SC_W / 2, 0, SC_D / 2); pivot.add(body); this.body = body;
+    const F = new T.Group(); body.add(F); this.frame = F;
+
+    const O = M('#ea4f2f', {roughness: .45, metalness: .15}), G = M('#24a84f', {roughness: .5});
+    const hw = SC_W / 2, hd = SC_D / 2, base = .32, top = DECK_Y + 1.0;
+    const tiers = [base, 2.2, 4.08, DECK_Y];
+
+    // tiang utama
+    [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]].forEach(p => tube(F, O, [p[0], base, p[1]], [p[0], top, p[1]], .03));
+    // frame samping (ladder frame) di sisi x
+    [-hw, hw].forEach(x => {
+      for (let y = base; y <= DECK_Y + .01; y += .47) tube(F, O, [x, y, -hd], [x, y, hd], .018);
+      tiers.slice(0, 3).forEach((y, i) => {
+        tube(F, O, [x, y + .05, -hd + .12], [x, y + .3, -hd], .012);
+        tube(F, O, [x, y + .05, hd - .12], [x, y + .3, hd], .012);
+      });
+    });
+    // horizontal & cross brace pada sisi z
+    [-hd, hd].forEach(z => {
+      tiers.forEach(y => tube(F, O, [-hw, y, z], [hw, y, z], .022));
+      for (let i = 0; i < 3; i++){
+        tube(F, O, [-hw, tiers[i], z], [hw, tiers[i + 1], z], .016);
+        tube(F, O, [hw, tiers[i], z], [-hw, tiers[i + 1], z], .016);
+      }
+    });
+    // pegangan dorong
+    tube(F, O, [-hw, 1.05, hd], [hw, 1.05, hd], .022);
+    // brace hijau zigzag sisi kiri
+    for (let i = 0; i < 3; i++){
+      const a = i % 2 ? hd : -hd;
+      tube(F, G, [-hw - .02, tiers[i] + .1, a], [-hw - .02, tiers[i + 1] - .05, -a], .02);
+      tube(F, G, [hw + .02, tiers[i] + .1, -a], [hw + .02, tiers[i + 1] - .05, a], .02);
+    }
+    // platform antara (oranye) + tangga dalam
+    [2.2, 4.08].forEach(y => {
+      box(F, O, SC_W - .1, .04, SC_D * .55, 0, y, -hd + SC_D * .275);
+    });
+    for (let i = 0; i < 3; i++){
+      const y0 = tiers[i], y1 = tiers[i + 1], z0 = hd - .1, z1 = -hd + SC_D * .55;
+      [-.55, -.15].forEach(sx => tube(F, O, [sx, y0, z0], [sx, y1, z1], .02));
+      for (let k = 1; k < 7; k++){
+        const t = k / 7; tube(F, O, [-.55, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t], [-.15, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t], .012);
+      }
+    }
+    // platform atas (putih tebal) + toe board + guardrail
+    box(F, M('#e9ecec', {roughness: .5}), SC_W + .06, .34, SC_D + .06, 0, DECK_Y - .17, 0);
+    [DECK_Y + .5, DECK_Y + 1.0].forEach(y => {
+      [-hd, hd].forEach(z => tube(F, O, [-hw, y, z], [hw, y, z], .022));
+      [-hw, hw].forEach(x => tube(F, O, [x, y, -hd], [x, y, hd], .022));
+    });
+    tube(F, O, [0, DECK_Y, -hd], [0, top, -hd], .02);
+    // banner
+    const banner = new T.Mesh(new T.PlaneGeometry(1.25, 2.2), new T.MeshStandardMaterial({map: this.tx.banner, roughness: .7}));
+    banner.position.set(.1, 3.55, hd + .035); body.add(banner); this.banner = banner;
+    // roda caster
+    this.wheels = [];
+    const wheelMat = M('#2a2e31', {roughness: .6}), brk = M('#c7cbcd', {roughness: .35, metalness: .3});
+    [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]].forEach(p => {
+      box(F, O, .16, .03, .16, p[0], base, p[1]);
+      box(F, brk, .05, .14, .12, p[0], .22, p[1]);
+      const wg = new T.Group(); wg.position.set(p[0], .1, p[1]); F.add(wg);
+      const wh = new T.Mesh(new T.CylinderGeometry(.1, .1, .06, 18), wheelMat); wh.rotation.z = Math.PI / 2; wg.add(wh);
+      const hub = new T.Mesh(new T.CylinderGeometry(.045, .045, .07, 12), brk); hub.rotation.z = Math.PI / 2; wg.add(hub);
+      this.wheels.push(wg);
+    });
+    // bayangan lembut di bawah
+    const sh = new T.Mesh(new T.PlaneGeometry(SC_W + .5, SC_D + .5), new T.MeshBasicMaterial({color: '#000', transparent: true, opacity: .18, depthWrite: false}));
+    sh.rotation.x = -Math.PI / 2; sh.position.y = .006; body.add(sh); this.shadow = sh;
+
+    // pekerja di atas
+    const w = makeWorker(); const tw = new T.Group(); tw.add(w); tw.arms = w.arms;
+    tw.position.set(0, DECK_Y, -.15); body.add(tw); this.topWorker = tw;
+    this.lanyard = tube(F, G, [0, DECK_Y + 1.35, -.3], [-hw, DECK_Y + 1.0, -hd], .012);
+  },
+
+  /* ============ UI 3D ============ */
+  buildUI(){
+    this.cam = document.getElementById('cam');
+    this.rig = document.getElementById('rig');
+    // panel utama
+    this.pCanvas = canvas(1024, 1100, () => {});
+    this.pTex = texture(this.pCanvas);
+    this.panelEl = document.getElementById('panel');
+    const pm = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({map: this.pTex, transparent: true}));
+    this.panelEl.setObject3D('mesh', pm); this.panelMesh = pm;
+    this.btnEl = document.getElementById('panelBtn');
+    this.btnEl.addEventListener('click', () => this.onButton());
+    this.btnEl.addEventListener('mouseenter', () => { this.hover = true; this.renderPanel(); });
+    this.btnEl.addEventListener('mouseleave', () => { this.hover = false; this.renderPanel(); });
+    // balon dialog
+    this.bCanvas = canvas(900, 330, () => {});
+    this.bTex = texture(this.bCanvas);
+    this.bubble = new T.Mesh(new T.PlaneGeometry(3.4, 1.25), new T.MeshBasicMaterial({map: this.bTex, transparent: true, depthTest: false}));
+    this.bubble.renderOrder = 10; this.bubble.position.set(0, DECK_Y + 2.6, .3); this.body.add(this.bubble);
+    // fade
+    this.fadeMat = new T.MeshBasicMaterial({color: '#05090f', transparent: true, opacity: 0, side: T.BackSide, depthTest: false});
+    const fade = new T.Mesh(new T.SphereGeometry(.4, 16, 12), this.fadeMat); fade.renderOrder = 999;
+    this.cam.object3D.add(fade);
+    // sarung tangan pada controller VR
+    document.querySelectorAll('.ctrl').forEach(c => {
+      const h = new T.Group(); h.position.set(0, -.02, .05);
+      box(h, M('#3b4045'), .09, .05, .15, 0, 0, 0);
+      box(h, M('#f0782a'), .1, .08, .1, 0, 0, .11);
+      c.object3D.add(h);
+    });
+  },
+
+  setPanel(p, size){
+    this.panelData = p;
+    const H = size || 1100;
+    if (this.pCanvas.height !== H){ this.pCanvas.height = H; this.pTex.dispose(); this.pTex = texture(this.pCanvas); this.panelMesh.material.map = this.pTex; }
+    const wM = 1.15, hM = wM * H / 1024;
+    this.panelMesh.scale.set(wM, hM, 1);
+    this.panelEl.object3D.visible = true;
+    if (p.button){
+      const s = wM / 1024;
+      this.btnEl.setAttribute('width', 440 * s); this.btnEl.setAttribute('height', 96 * s);
+      this.btnEl.setAttribute('position', `0 ${(H / 2 - (H - 40 - 48)) * s} .005`);
+      this.btnEl.classList.add('clickable'); this.btnEl.object3D.visible = true;
+    } else { this.btnEl.classList.remove('clickable'); this.btnEl.object3D.visible = false; }
+    this.hover = false; this.renderPanel(); this.refreshRays();
+  },
+  renderPanel(){ const p = Object.assign({}, this.panelData, {hover: this.hover}); drawPanel(this.pCanvas, p); this.pTex.needsUpdate = true; },
+  hidePanel(){ this.panelEl.object3D.visible = false; this.btnEl.classList.remove('clickable'); this.refreshRays(); },
+  refreshRays(){ document.querySelectorAll('[raycaster]').forEach(e => { const r = e.components.raycaster; if (r) r.refreshObjects(); }); },
+  placePanel(x, y, z, ry, rx){ this.panelEl.object3D.position.set(x, y, z); this.panelEl.object3D.rotation.set(rx === undefined ? -.08 : rx, ry || 0, 0); },
+  say(text, alert){ drawBubble(this.bCanvas, text, alert); this.bTex.needsUpdate = true; this.bubble.visible = true; },
+
+  /* ============ INPUT ============ */
+  bindInput(){
+    document.querySelectorAll('.ctrl').forEach(c => {
+      ['triggerdown', 'gripdown'].forEach(ev => c.addEventListener(ev, () => { c._hold = true; }));
+      ['triggerup', 'gripup'].forEach(ev => c.addEventListener(ev, () => { c._hold = false; }));
+    });
+    window.addEventListener('keydown', e => { if (e.code === 'Space' || e.code === 'KeyW'){ this.keyHold = true; e.preventDefault(); } });
+    window.addEventListener('keyup', e => { if (e.code === 'Space' || e.code === 'KeyW') this.keyHold = false; });
+    const hb = document.getElementById('hold');
+    const on = e => { this.btnHold = true; SND.init(); e.preventDefault(); }, off = () => { this.btnHold = false; };
+    hb.addEventListener('mousedown', on); hb.addEventListener('touchstart', on);
+    window.addEventListener('mouseup', off); window.addEventListener('touchend', off);
+    this.el.addEventListener('enter-vr', () => { document.getElementById('card').style.display = 'none'; });
+    this.el.addEventListener('exit-vr', () => { document.getElementById('card').style.display = 'block'; });
+  },
+  holding(){
+    let h = this.keyHold || this.btnHold;
+    document.querySelectorAll('.ctrl').forEach(c => { if (c._hold) h = true; });
+    return h;
+  },
+  hud(step, msg, showHold){
+    document.querySelectorAll('#steps span').forEach((s, i) => s.classList.toggle('on', i < step));
+    document.getElementById('msg').textContent = msg;
+    document.getElementById('hold').style.display = showHold ? 'block' : 'none';
+    document.getElementById('bar').style.display = showHold ? 'block' : 'none';
+  },
+
+  /* ============ ALUR ============ */
+  reset(){
+    this.state = 'intro'; this.t = 0; this.progress = 0;
+    this.scRoot.position.set(0, 0, START_Z);
+    this.pivot.rotation.set(0, 0, 0); this.pivot.position.y = 0;
+    this.topWorker.visible = true; this.lanyard.visible = true; this.shadow.visible = true;
+    this.poseRepair();
+    this.bubble.visible = false; this.holeMark.visible = false;
+    this.fadeMat.opacity = 0;
+    this.rig.object3D.position.set(0, 0, START_Z + SC_D / 2 + 5.2);
+    SND.stopRoll();
+    this.placePanel(0, 1.4, -1.0, 0);
+    this.setPanel({
+      tag: 'SIMULASI K3 VR  •  PT DAIFUKU INDONESIA', title: 'Mobile Scaffolding',
+      blocks: [
+        {head: 'SKENARIO', lines: ['Perbaikan lampu gudang menggunakan mobile scaffolding. Rekan Anda bekerja di platform atas (± 6 meter).', 'Anda adalah pekerja yang berada di bawah scaffolding.']},
+        {head: 'KONTROL', bullet: true, lines: ['Arahkan laser controller ke tombol, tekan TRIGGER.', 'Tahan TRIGGER / GRIP untuk mendorong scaffolding.']},
+        {head: 'PERHATIAN', color: '#ff5a4f', bullet: true, lines: ['Simulasi berisi adegan kecelakaan. Lepas headset jika merasa pusing atau mual.']}
+      ],
+      button: 'MULAI'
+    }, 960);
+    this.hud(1, 'Baca briefing, lalu klik MULAI pada panel.', false);
+  },
+
+  poseRepair(){ const a = this.topWorker.arms; this.topWorker.rotation.y = Math.PI; if (!a) return; a[0].rotation.set(Math.PI * .92, 0, .15); a[1].rotation.set(Math.PI * .85, 0, -.1); this.topWorker.rotation.y = Math.PI; },
+  poseTalk(){ const a = this.topWorker.arms; this.topWorker.rotation.y = 0; if (!a) return; a[0].rotation.set(.1, 0, .1); a[1].rotation.set(2.6, 0, -.3); this.topWorker.rotation.y = 0; },
+  posePanic(){ const a = this.topWorker.arms; if (!a) return; a[0].rotation.set(2.2, 0, .9); a[1].rotation.set(2.2, 0, -.9); },
+
+  onButton(){
+    SND.init(); SND.click();
+    if (this.state === 'intro'){
+      this.state = 'request'; this.t = 0; this.hidePanel();
+      this.poseTalk();
+      this.say('Mas, tolong dorong scaffold-nya\nke lampu sebelah ya!\nSaya tetap di atas saja.');
+      SND.say('Mas, tolong dorong scaffold-nya ke lampu sebelah ya. Saya tetap di atas saja, biar cepat.');
+      this.hud(2, 'Rekan di atas meminta Anda mendorong scaffolding...', false);
+    } else if (this.state === 'eval'){
+      this.reset();
+    }
+  },
+
+  showPushPanel(){
+    this.placePanel(0, .78, -.8, 0, -.75);
+    this.setPanel({
+      tag: 'TUGAS', title: 'Dorong Scaffolding',
+      blocks: [{lines: ['Pegang rangka scaffolding, lalu TAHAN TRIGGER atau GRIP untuk mendorong ke titik lampu berikutnya.']}],
+      progress: this.progress
+    }, 560);
+  },
+
+  tick(time, dtMs){
+    const dt = Math.min(dtMs || 16, 50) / 1000;
+    this.t += dt;
+    if (this.mixers) this.mixers.forEach(m => m.update(dt));
+    // balon dialog selalu menghadap kamera
+    if (this.bubble.visible){
+      const cp = new T.Vector3(); this.cam.object3D.getWorldPosition(cp);
+      const bp = new T.Vector3(); this.bubble.getWorldPosition(bp);
+      this.bubble.rotation.set(0, Math.atan2(cp.x - bp.x, cp.z - bp.z) - this.pivot.rotation.y, 0);
+    }
+    if (this.state === 'request' && this.t > 4.2){
+      this.state = 'approach'; this.t = 0;
+      this.approachFrom = this.rig.object3D.position.z;
+      this.hud(2, 'Anda berjalan mendekati scaffolding...', false);
+    }
+    if (this.state === 'approach'){
+      const k = ease.inOut(clamp01(this.t / 1.8));
+      const target = this.scRoot.position.z + SC_D / 2 + PLAYER_OFFSET;
+      this.rig.object3D.position.z = this.approachFrom + (target - this.approachFrom) * k;
+      if (k >= 1){
+      this.state = 'push'; this.t = 0; this.bubble.visible = false;
+      this.poseRepair(); this.topWorker.rotation.y = 0;
+      if (this.topWorker.arms){ this.topWorker.arms[0].rotation.set(.3, 0, .2); this.topWorker.arms[1].rotation.set(.3, 0, -.2); }
+      SND.startRoll();
+      this.showPushPanel();
+      this.hud(3, 'Tahan tombol di bawah (atau SPASI) untuk mendorong.', true);
+      }
+    }
+    if (this.state === 'push'){
+      const hold = this.holding();
+      const total = STOP_Z - START_Z;
+      if (hold){
+        const z = Math.max(STOP_Z, this.scRoot.position.z - PUSH_SPEED * dt);
+        const moved = this.scRoot.position.z - z;
+        this.scRoot.position.z = z;
+        this.wheels.forEach(w => w.rotation.x -= moved / .1);
+        this.rig.object3D.position.z = z + SC_D / 2 + PLAYER_OFFSET;
+        this.pivot.rotation.z = Math.sin(time / 180) * .006;
+      }
+      SND.rollLevel(hold ? 1 : 0);
+      const p = clamp01((this.scRoot.position.z - START_Z) / total);
+      if (Math.abs(p - this.progress) > .01){
+        this.progress = p; this.panelData.progress = p; this.renderPanel();
+        document.querySelector('#bar i').style.width = (p * 100) + '%';
+      }
+      if (p > .45 && !this.saidSlow){ this.saidSlow = true; this.say('Pelan-pelan ya...'); setTimeout(() => { if (this.state === 'push') this.bubble.visible = false; }, 1800); }
+      if (this.scRoot.position.z <= STOP_Z + 1e-4){ this.startIncident(); }
+    }
+    if (this.state === 'incident') this.animateIncident();
+    if (this.state === 'eval'){
+      this.holeMark.material.opacity = .55 + .45 * Math.sin(time / 180);
+      if (this.fadeMat.opacity > 0) this.fadeMat.opacity = Math.max(0, this.fadeMat.opacity - dt * .9);
+    }
+  },
+
+  startIncident(){
+    this.state = 'incident'; this.t = 0; this.saidSlow = false;
+    SND.rollLevel(0); SND.stopRoll(); SND.thump(110, .7, .35);
+    this.hidePanel();
+    this.posePanic();
+    this.say('AWAS!!!', true);
+    this.hud(3, 'Roda tersangkut lubang lantai!', false);
+    this.flags = {};
+  },
+
+  animateIncident(){
+    const t = this.t, P = this.pivot;
+    // 0 - 0.2 s : roda masuk lubang
+    const drop = ease.out(clamp01(t / .2));
+    P.position.y = -.09 * drop;
+    // 0.2 - 1.1 s : mulai miring perlahan
+    const lean = ease.inQ(clamp01((t - .2) / .9));
+    // 1.1 - 2.7 s : roboh
+    const fall = ease.inQ(clamp01((t - 1.1) / 1.6));
+    P.rotation.x = -(.03 * drop + .12 * lean + 1.25 * fall);
+    P.rotation.z = (.04 * drop + .1 * lean + .32 * fall);
+    if (t > .25 && !this.flags.creak){ this.flags.creak = 1; SND.creak(); }
+    if (t > 1.2 && !this.flags.bubble){ this.flags.bubble = 1; this.bubble.visible = false; }
+    // layar menggelap sebelum benturan
+    if (t > 2.0) this.fadeMat.opacity = clamp01((t - 2.0) / .55) * .95;
+    if (t > 2.6 && !this.flags.crash){ this.flags.crash = 1; SND.crash(); }
+    if (t > 3.6){
+      this.topWorker.visible = false; this.lanyard.visible = false; this.shadow.visible = false;
+      this.state = 'eval'; this.holeMark.visible = true;
+      this.placePanel(0, 1.45, -1.05, 0);
+      this.setPanel({
+        tag: 'HASIL SIMULASI', title: 'INSIDEN: Scaffolding Roboh', accent: '#e0342b',
+        blocks: [
+          {head: 'PENYEBAB', color: '#ff6a5f', bullet: true, lines: [
+            'Scaffolding dipindahkan saat pekerja masih berada di atas.',
+            'Jalur tidak diperiksa: roda masuk lubang lantai (tanda merah).',
+            'Pekerja di bawah menuruti permintaan tidak aman tanpa menolak.']},
+          {head: 'SEHARUSNYA', color: '#3ccf7a', bullet: true, lines: [
+            'Pekerja turun dulu sebelum scaffolding dipindahkan.',
+            'Periksa jalur, tutup atau barikade lubang lantai.',
+            'Dorong perlahan di bagian bawah, lalu kunci roda kembali.',
+            'Berani STOP WORK jika kondisi tidak aman.']}
+        ],
+        button: 'ULANGI SIMULASI'
+      }, 1080);
+      this.hud(4, 'Simulasi selesai. Baca evaluasi, lalu klik ULANGI SIMULASI.', false);
+    }
+  }
+});
+</script>
+</head>
+<body>
+<div id="card">
+  <div class="head">SIMULASI K3 VR · MOBILE SCAFFOLDING</div>
+  <div class="body">
+    <div id="steps"><span></span><span></span><span></span><span></span></div>
+    <p id="msg">Memuat simulasi...</p>
+    <button id="hold">TAHAN UNTUK MENDORONG</button>
+    <div id="bar"><i></i></div>
+    <div id="assetInfo"></div>
+    <small>Desktop: drag mouse untuk melihat sekeliling, klik tombol pada panel 3D.<br>
+    Meta Quest 3: tekan tombol <b>VR</b> di kanan bawah, gunakan laser + trigger.</small>
+  </div>
+</div>
+
+<a-scene sim
+  renderer="antialias: true; colorManagement: true; foveationLevel: 1"
+  background="color: #8d969a"
+  fog="type: linear; color: #9aa2a6; near: 14; far: 40"
+  cursor="rayOrigin: mouse" raycaster="objects: .clickable; far: 20"
+  webxr="optionalFeatures: local-floor"
+  loading-screen="dotsColor: #ffb020; backgroundColor: #0e1b2a">
+
+  <a-entity light="type: hemisphere; color: #ffffff; groundColor: #6f777b; intensity: 0.95"></a-entity>
+  <a-entity light="type: directional; color: #fff8ec; intensity: 0.55" position="-4 10 6"></a-entity>
+  <a-entity light="type: ambient; color: #ffffff; intensity: 0.25"></a-entity>
+
+  <a-entity id="rig" position="0 0 -1.73">
+    <a-entity id="cam" camera look-controls="pointerLockEnabled: false" wasd-controls="enabled: false" position="0 1.65 0"></a-entity>
+    <a-entity class="ctrl" laser-controls="hand: right" raycaster="objects: .clickable; far: 20; lineColor: #ffb020"></a-entity>
+    <a-entity class="ctrl" laser-controls="hand: left"  raycaster="objects: .clickable; far: 20; lineColor: #ffb020"></a-entity>
+    <a-entity id="panel" position="0 1.45 -1">
+      <a-plane id="panelBtn" width="0.5" height="0.1" material="color: #fff; transparent: true; opacity: 0.001; depthWrite: false"></a-plane>
+    </a-entity>
+  </a-entity>
+</a-scene>
+</body>
+</html>
