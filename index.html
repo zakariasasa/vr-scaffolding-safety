@@ -15,8 +15,8 @@
 <script>
 /* =====================================================================
    SISTEM DETEKSI ERROR
-   Tidak tampil apa-apa jika normal. Jika ada kesalahan kode / aset,
-   kotak merah muncul di atas layar berisi penjelasan dan nomor baris.
+   Normal: tidak tampil apa-apa. Jika ada salah ketik / aset gagal,
+   kotak merah muncul di atas layar berisi penjelasan.
    ===================================================================== */
 window.showErr = function(title, text){
   var show = function(){
@@ -38,10 +38,11 @@ window.addEventListener('error', function(e){
 <script>
 /* =====================================================================
    ===  PENGATURAN ASET  (UBAH DI SINI SAJA)  ===
-   - file  : lokasi file di GitHub. 'banner.png' = di halaman utama
-             repository. 'models/pekerja.glb' = di dalam folder models.
+   - file : lokasi file di GitHub. 'banner.png' = halaman utama repository,
+            'models/pekerja.glb' = di dalam folder models.
    - Nama file harus sama persis (huruf besar/kecil berpengaruh).
-   - Jika file tidak ada, simulasi otomatis memakai objek bawaan.
+   - pekerja.glb dipakai untuk: pekerja di atas, pekerja di lantai,
+     DAN tangan/badan Anda sendiri (first person).
    ===================================================================== */
 window.ASET = {
   gudang:      { file: 'models/gudang.glb',      skala: 1,    posisi: [0, 0, 0], rotasiY: 0 },
@@ -52,18 +53,11 @@ window.ASET = {
   lantai:      { file: 'lantai.png',             ulang: [4, 3] },
   dinding:     { file: 'textures/dinding.jpg',   ulang: [30, 1] }
 };
-
-/* ===  WARNA TANGAN FIRST PERSON (UBAH DI SINI JIKA PERLU)  === */
-window.TANGAN = {
-  sarungTangan: '#2f3438',   // warna sarung tangan kerja
-  manset:       '#f08c00',   // warna manset (ujung sarung tangan)
-  lenganBaju:   '#1f8a80'    // warna lengan baju / coverall
-};
 </script>
 
 <script>
 /* =====================================================================
-   SIMULASI K3 VR - MOBILE SCAFFOLDING (V6 - tangan first person)
+   SIMULASI K3 VR - MOBILE SCAFFOLDING (V7)
    ===================================================================== */
 const DEFAULT_ASET = {
   gudang:      { file: 'models/gudang.glb',      skala: 1,    posisi: [0, 0, 0], rotasiY: 0 },
@@ -77,7 +71,6 @@ const DEFAULT_ASET = {
 if (!window.ASET) window.showErr('Pengaturan aset tidak terbaca',
   'Blok "PENGATURAN ASET" berisi salah ketik. Simulasi memakai pengaturan bawaan.');
 const CFG = Object.assign({}, DEFAULT_ASET, window.ASET || {});
-const HAND_CFG = Object.assign({sarungTangan: '#2f3438', manset: '#f08c00', lenganBaju: '#1f8a80'}, window.TANGAN || {});
 
 const T = THREE;
 const BOX = new T.BoxGeometry(1, 1, 1);
@@ -146,7 +139,6 @@ function makeTextures(){
       x.fillStyle = `rgba(${v},${v + 6},${v + 9},${Math.random() * .18})`;
       x.fillRect(Math.random() * w, Math.random() * h, 2, 2);
     }
-    x.strokeStyle = 'rgba(70,78,82,.35)'; x.lineWidth = 2; x.strokeRect(0, 0, w, h);
   }), 10, 8);
   tx.wood = texture(canvas(256, 128, (x, w, h) => {
     x.fillStyle = '#a88355'; x.fillRect(0, 0, w, h);
@@ -164,8 +156,6 @@ function makeTextures(){
     x.font = 'bold 52px Arial'; x.lineWidth = 9;
     x.strokeText('ADA PEKERJAAN', w / 2, 300); x.fillText('ADA PEKERJAAN', w / 2, 300);
     x.strokeText('DIATAS', w / 2, 360); x.fillText('DIATAS', w / 2, 360);
-    x.fillStyle = '#2f6fd6'; x.beginPath(); x.arc(300, 548, 100, Math.PI, 0); x.fill();
-    x.fillStyle = '#f7d21e'; x.fillRect(190, 545, 230, 14);
     x.fillStyle = '#ffffff'; rrect(x, 105, 755, 302, 112, 10); x.fill();
     x.fillStyle = '#16233a'; x.font = 'bold 44px Arial';
     x.fillText('BAHAYA', w / 2, 803); x.fillText('KEJATUHAN', w / 2, 852);
@@ -174,11 +164,11 @@ function makeTextures(){
   return tx;
 }
 
-/* ---------------- PEKERJA BAWAAN ---------------- */
+/* ---------------- PEKERJA BAWAAN (hanya jika pekerja.glb gagal) ---------------- */
 function makeWorker(){
   const g = new T.Group();
   const navy = M('#26364a'), vest = M('#f0782a'), refl = M('#e8eef0', {roughness: .3}),
-        skin = M('#c99a74'), black = M('#1d2023'), white = M('#f4f4f0', {roughness: .35}), strap = M('#1b1b1b');
+        skin = M('#c99a74'), black = M('#1d2023'), white = M('#f4f4f0', {roughness: .35});
   [-.1, .1].forEach(sx => {
     box(g, black, .13, .1, .27, sx, .05, .03);
     const leg = new T.Mesh(CYL, navy); leg.scale.set(.075, .8, .075); leg.position.set(sx, .5, 0); g.add(leg);
@@ -187,9 +177,6 @@ function makeWorker(){
   box(g, vest, .42, .56, .25, 0, 1.28, 0);
   box(g, refl, .43, .045, .26, 0, 1.15, 0);
   box(g, refl, .43, .045, .26, 0, 1.36, 0);
-  box(g, strap, .05, .56, .27, -.11, 1.28, 0);
-  box(g, strap, .05, .56, .27, .11, 1.28, 0);
-  const neck = new T.Mesh(CYL, skin); neck.scale.set(.05, .08, .05); neck.position.set(0, 1.59, 0); g.add(neck);
   const head = new T.Mesh(SPH, skin); head.scale.set(.11, .125, .115); head.position.set(0, 1.7, 0); g.add(head);
   const hel = new T.Mesh(new T.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), white);
   hel.scale.set(.14, .12, .15); hel.position.set(0, 1.74, 0); g.add(hel);
@@ -204,90 +191,24 @@ function makeWorker(){
   return g;
 }
 
-/* =====================================================================
-   TANGAN FIRST PERSON (sarung tangan kerja + lengan baju)
-   Koordinat lokal: jari menunjuk ke -Z, punggung tangan ke +Y,
-   lengan baju memanjang ke +Z. side: -1 kiri, +1 kanan.
-   ===================================================================== */
-const _capCache = {};
-function capsule(r, len){
-  const k = r.toFixed(4) + '_' + len.toFixed(4);
-  if (!_capCache[k]) _capCache[k] = T.CapsuleGeometry ? new T.CapsuleGeometry(r, Math.max(.001, len), 4, 10)
-                                                     : new T.CylinderGeometry(r, r, len + 2 * r, 10);
-  return _capCache[k];
-}
-function makeFPHand(side){
+/* ---------------- TANGAN CADANGAN (hanya jika pekerja.glb tidak punya tulang lengan) ---------------- */
+function makeFallbackHand(side){
   const root = new T.Group();
-  const glove  = M(HAND_CFG.sarungTangan, {roughness: .85}),
-        pad    = M('#4b5157', {roughness: .9}),
-        cuffM  = M(HAND_CFG.manset, {roughness: .6}),
-        sleeve = M(HAND_CFG.lenganBaju, {roughness: .8}),
-        seam   = M('#16191c', {roughness: .9});
-
-  // telapak (sedikit membulat)
-  const palm = new T.Mesh(new T.SphereGeometry(1, 18, 12), glove);
-  palm.scale.set(.046, .019, .056); palm.position.set(0, 0, -.052); root.add(palm);
-  const padB = new T.Mesh(new T.SphereGeometry(1, 14, 10), pad);       // bantalan punggung tangan
-  padB.scale.set(.036, .01, .038); padB.position.set(0, .014, -.06); root.add(padB);
-  const heel = new T.Mesh(new T.SphereGeometry(1, 14, 10), glove);     // pangkal telapak
-  heel.scale.set(.038, .022, .03); heel.position.set(0, -.002, -.012); root.add(heel);
-
-  // jari: telunjuk, tengah, manis, kelingking
-  const conf = [
-    {x: -side * .031, len: .080, r: .0105},
-    {x: -side * .0105, len: .087, r: .011},
-    {x:  side * .0105, len: .082, r: .0105},
-    {x:  side * .03,  len: .066, r: .0093}
-  ];
-  const fingers = conf.map(f => {
-    const joints = []; let parent = root;
-    const segs = [.46, .31, .23];
-    segs.forEach((fr, i) => {
-      const L = f.len * fr;
-      const j = new T.Group();
-      j.position.set(i === 0 ? f.x : 0, i === 0 ? .002 : 0, i === 0 ? -.1 : -f.len * segs[i - 1]);
-      parent.add(j);
-      const m = new T.Mesh(capsule(f.r * (1 - i * .08), L - f.r), glove);
-      m.rotation.x = -Math.PI / 2; m.position.z = -L / 2; j.add(m);
-      if (i === 0){ const k = new T.Mesh(new T.SphereGeometry(f.r * 1.12, 10, 8), seam); k.position.set(0, .004, 0); j.add(k); }
-      joints.push(j); parent = j;
-    });
-    return joints;
+  const glove = M('#2f3438', {roughness: .85}), cuffM = M('#f08c00', {roughness: .6});
+  const palm = new T.Mesh(new T.SphereGeometry(1, 16, 10), glove);
+  palm.scale.set(.046, .02, .06); palm.position.set(0, 0, -.05); root.add(palm);
+  const fingers = [-1.5, -.5, .5, 1.5].map(i => {
+    const j = new T.Group(); j.position.set(side * i * .021, 0, -.1); root.add(j);
+    const m = new T.Mesh(new T.CylinderGeometry(.01, .011, .075, 8), glove); m.rotation.x = -Math.PI / 2; m.position.z = -.035; j.add(m);
+    return j;
   });
-
-  // ibu jari
-  const tb = new T.Group(); tb.position.set(-side * .04, -.006, -.03);
-  tb.rotation.set(-.25, side * .75, -side * .35); root.add(tb);
-  const thumb = []; let tp = tb;
-  [.04, .032].forEach((L, i) => {
-    const j = new T.Group(); j.position.set(0, 0, i === 0 ? 0 : -.04); tp.add(j);
-    const m = new T.Mesh(capsule(.0125, L - .012), glove); m.rotation.x = -Math.PI / 2; m.position.z = -L / 2; j.add(m);
-    thumb.push(j); tp = j;
-  });
-
-  // manset sarung tangan + lengan baju
-  const cuff = new T.Mesh(new T.CylinderGeometry(.044, .047, .07, 18), cuffM);
+  const cuff = new T.Mesh(new T.CylinderGeometry(.044, .047, .07, 16), cuffM);
   cuff.rotation.x = Math.PI / 2; cuff.position.z = .028; root.add(cuff);
-  // lengan bawah (dibuat terpisah, diarahkan ke bahu setiap frame)
-  const arm = new T.Group();
-  const sl = new T.Mesh(new T.CylinderGeometry(.037, .045, 1, 16), sleeve); sl.position.y = .5; arm.add(sl);
-  root.userData.arm = arm;
-
-  root.userData.set = function(curl, thumbCurl, indexCurl){
-    fingers.forEach((js, fi) => {
-      const c = fi === 0 ? indexCurl : curl;
-      js[0].rotation.x = -c * 1.25; js[1].rotation.x = -c * 1.45; js[2].rotation.x = -c * 1.1;
-      js[0].rotation.y = (fi - 1.5) * side * .03 * (1 - c);
-    });
-    thumb[0].rotation.y = -side * thumbCurl * .55; thumb[0].rotation.x = -thumbCurl * .35;
-    thumb[1].rotation.x = -thumbCurl * .9;
-  };
-  root.userData.set(.25, .2, .25);
-  root.scale.setScalar(1.2);
+  root.userData.set = c => fingers.forEach(j => { j.rotation.x = -c * 1.4; });
   return root;
 }
 
-/* ---------------- PANEL UI 3D ---------------- */
+/* ---------------- PANEL & HUD (canvas) ---------------- */
 function drawPanel(c, p){
   const x = c.getContext('2d'), w = c.width, h = c.height;
   x.clearRect(0, 0, w, h);
@@ -307,17 +228,25 @@ function drawPanel(c, p){
     });
     y += 18;
   });
-  if (p.progress !== undefined){
-    x.fillStyle = '#2b3a4b'; rrect(x, 48, y, w - 96, 26, 13); x.fill();
-    x.fillStyle = '#ffb020'; rrect(x, 48, y, Math.max(26, (w - 96) * p.progress), 26, 13); x.fill();
-    x.fillStyle = '#9fb2c6'; x.font = '24px Segoe UI, Arial'; x.fillText(Math.round(p.progress * 100) + '% jarak menuju titik lampu berikutnya', 48, y + 62);
-  }
   if (p.button){
     const bw = 440, bh = 96, bx = (w - bw) / 2, by = h - bh - 40;
     x.fillStyle = p.hover ? '#ffd060' : '#ffb020'; rrect(x, bx, by, bw, bh, 48); x.fill();
     x.fillStyle = '#16202b'; x.font = 'bold 38px Segoe UI, Arial'; x.textAlign = 'center';
     x.fillText(p.button, w / 2, by + 62); x.textAlign = 'left';
   }
+}
+// strip tugas kecil di atas pandangan
+function drawHud(c, progress){
+  const x = c.getContext('2d'), w = c.width, h = c.height;
+  x.clearRect(0, 0, w, h);
+  x.fillStyle = 'rgba(13,26,40,.82)'; rrect(x, 0, 0, w, h, 40); x.fill();
+  x.fillStyle = '#ff7a1a'; rrect(x, 14, 14, 210, h - 28, 28); x.fill();
+  x.fillStyle = '#16202b'; x.font = 'bold 40px Segoe UI, Arial'; x.textAlign = 'center';
+  x.fillText('DORONG', 119, h / 2 + 14); x.textAlign = 'left';
+  x.fillStyle = '#ffffff'; x.font = '30px Segoe UI, Arial';
+  x.fillText('VR: tahan TRIGGER / GRIP    Laptop: tahan klik / SPASI', 250, 62);
+  x.fillStyle = '#2b3a4b'; rrect(x, 250, 96, w - 290, 24, 12); x.fill();
+  x.fillStyle = '#ffb020'; rrect(x, 250, 96, Math.max(24, (w - 290) * progress), 24, 12); x.fill();
 }
 function drawBubble(c, text, alert){
   const x = c.getContext('2d'), w = c.width, h = c.height;
@@ -392,11 +321,11 @@ const START_Z = -3.6;                    // posisi awal scaffolding
 const HOLE = {x: -SC_W / 2, z: -6.55};   // lubang di jalur roda depan-kiri
 let STOP_Z = HOLE.z + SC_D / 2;          // roda masuk lubang
 const PUSH_SPEED = .42;                  // m/detik
-const PLAYER_OFFSET = .55;               // jarak pemain di belakang pegangan scaffolding (tangan bisa meraih)
+const PLAYER_OFFSET = .36;               // jarak kepala pemain di belakang pegangan scaffolding
 const BAR_Y = 1.05;                      // tinggi pegangan dorong
 
 /* =====================================================================
-   ANIMASI TULANG OTOMATIS untuk model pekerja tanpa animasi (T-pose)
+   TULANG (RIG) MODEL PEKERJA
    ===================================================================== */
 const _va = new T.Vector3(), _vb = new T.Vector3(), _q1 = new T.Quaternion(), _q2 = new T.Quaternion(),
       _q3 = new T.Quaternion(), _qh = new T.Quaternion();
@@ -431,7 +360,6 @@ function makeRig(root){
   r.foreR = r.foreR || firstChildBone(r.armR);
   r.foreL = r.foreL || firstChildBone(r.armL);
   r.found = ['armR', 'armL', 'foreR', 'foreL', 'handR', 'handL', 'spine', 'head'].filter(k => r[k]).length;
-  console.log('[ASET] tulang pekerja terdeteksi: ' + r.found + '/8', bones.map(b => b.name).slice(0, 60).join(', '));
   return r.found >= 4 ? r : null;
 }
 function aimBone(bone, child, dirW){
@@ -455,6 +383,7 @@ function turnBone(bone, axisW, ang){
   bone.updateWorldMatrix(false, true);
 }
 function lerpDir(a, b, k){ return a.clone().lerp(b, k).normalize(); }
+/* animasi pekerja (3rd person): idle | repair | command | panic */
 function animateRig(r, mode, t){
   r.bones.forEach((b, i) => b.quaternion.copy(r.rest[i]));
   const holder = r.root.parent; if (!holder) return;
@@ -492,10 +421,81 @@ function animateRig(r, mode, t){
 }
 
 /* =====================================================================
+   BADAN FIRST PERSON dari pekerja.glb
+   Lengan digerakkan dengan IK 2 tulang ke posisi tangan target.
+   ===================================================================== */
+const _sv = new T.Vector3(), _tv = new T.Vector3(), _ev = new T.Vector3(), _dv = new T.Vector3(), _pv = new T.Vector3();
+function setupFPRig(model){
+  const r = makeRig(model);
+  if (!r || !r.armL || !r.armR || !r.foreL || !r.foreR || !r.handL || !r.handR) return null;
+  model.updateMatrixWorld(true);
+  const wp = b => b.getWorldPosition(new T.Vector3());
+  const PALM = new T.Vector3(0, -1, 0);          // T-pose: telapak menghadap bawah
+  r.sides = {};
+  [['L', -1], ['R', 1]].forEach(([k, s]) => {
+    const A = r['arm' + k], F = r['fore' + k], H = r['hand' + k];
+    const kids = H.children.filter(c => c.isBone);
+    const ref = kids.find(c => boneNorm(c.name).includes('middle')) || kids.find(c => boneNorm(c.name).includes('index')) || kids[0] || null;
+    const hq = H.getWorldQuaternion(new T.Quaternion()), hqi = hq.clone().invert();
+    const fingers = [];
+    H.traverse(b => {
+      if (!b.isBone || b === H) return;
+      const c = b.children.find(x => x.isBone); if (!c) return;
+      const dir = wp(c).sub(wp(b)); if (dir.lengthSq() < 1e-10) return; dir.normalize();
+      const axisW = new T.Vector3().crossVectors(dir, PALM); if (axisW.lengthSq() < 1e-6) return; axisW.normalize();
+      const bqi = b.getWorldQuaternion(new T.Quaternion()).invert();
+      const n = boneNorm(b.name);
+      fingers.push({b: b, axis: axisW.applyQuaternion(bqi), thumb: n.includes('thumb'), index: n.includes('index')});
+    });
+    r.sides[s] = {
+      A: A, F: F, H: H, ref: ref, fingers: fingers,
+      L1: wp(F).distanceTo(wp(A)), L2: wp(H).distanceTo(wp(F)),
+      palmLocal: PALM.clone().applyQuaternion(hqi)
+    };
+  });
+  r.eyeH = r.head ? wp(r.head).y + .09 : 1.62;
+  return r;
+}
+function solveArm(S, target, poleW, fingerDirW, palmW, curl, thumb, index){
+  const A = S.A, F = S.F, H = S.H;
+  A.getWorldPosition(_sv);
+  _dv.copy(target).sub(_sv);
+  let d = _dv.length(); if (d < 1e-4) return;
+  _dv.divideScalar(d);
+  const L1 = S.L1, L2 = S.L2;
+  d = Math.min(Math.max(d, Math.abs(L1 - L2) + 1e-3), L1 + L2 - 1e-3);
+  const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+  _pv.copy(poleW).addScaledVector(_dv, -poleW.dot(_dv)); if (_pv.lengthSq() < 1e-8) _pv.set(0, -1, 0); _pv.normalize();
+  _ev.copy(_sv).addScaledVector(_dv, a).addScaledVector(_pv, h);
+  aimBone(A, F, _ev.clone().sub(_sv).normalize());
+  F.getWorldPosition(_ev);
+  const wrist = _sv.copy(_dv).multiplyScalar(d).add(A.getWorldPosition(new T.Vector3()));
+  aimBone(F, H, wrist.sub(_ev).normalize());
+  // orientasi telapak
+  if (S.ref){
+    aimBone(H, S.ref, fingerDirW);
+    const hq = H.getWorldQuaternion(new T.Quaternion());
+    const cur = S.palmLocal.clone().applyQuaternion(hq);
+    const c1 = cur.addScaledVector(fingerDirW, -cur.dot(fingerDirW));
+    const c2 = palmW.clone().addScaledVector(fingerDirW, -palmW.dot(fingerDirW));
+    if (c1.lengthSq() > 1e-6 && c2.lengthSq() > 1e-6){
+      c1.normalize(); c2.normalize();
+      const ang = Math.atan2(new T.Vector3().crossVectors(c1, c2).dot(fingerDirW), c1.dot(c2));
+      turnBone(H, fingerDirW, ang);
+    }
+  }
+  // jari menggenggam
+  S.fingers.forEach(f => {
+    const ang = f.thumb ? thumb * .55 : (f.index ? index : curl) * 1.15;
+    if (ang) f.b.quaternion.multiply(_q1.setFromAxisAngle(f.axis, ang));
+  });
+}
+
+/* =====================================================================
    KOMPONEN UTAMA
    ===================================================================== */
-const _hp = new T.Vector3(), _hq = new T.Quaternion(), _bp = new T.Vector3(), _bq = new T.Quaternion(),
-      _cp = new T.Vector3(), _cq = new T.Quaternion(), _e = new T.Euler(), _qe = new T.Quaternion();
+const _cp = new T.Vector3(), _cq = new T.Quaternion(), _e = new T.Euler(), _qe = new T.Quaternion(),
+      _bp = new T.Vector3(), _bq = new T.Quaternion();
 
 AFRAME.registerComponent('sim', {
   init(){
@@ -513,12 +513,10 @@ AFRAME.registerComponent('sim', {
   },
 
   /* ============ PEMUAT ASET ============ */
-  assetLog(name, ok){
-    console.log('[ASET] ' + name + ': ' + (ok ? 'dipakai' : 'tidak ditemukan, pakai bawaan'));
-  },
+  assetLog(name, ok){ console.log('[ASET] ' + name + ': ' + (ok ? 'dipakai' : 'tidak ditemukan, pakai bawaan')); },
   safe(name, fn){
-    try { fn(); }
-    catch(e){ console.error(e); window.showErr('Aset "' + name + '" gagal dipasang', (e && e.message ? e.message : e) + '<br>Simulasi tetap berjalan dengan objek bawaan.'); }
+    try { fn(); return true; }
+    catch(e){ console.error(e); window.showErr('Aset "' + name + '" gagal dipasang', (e && e.message ? e.message : e) + '<br>Simulasi tetap berjalan dengan objek bawaan.'); return false; }
   },
   gltfLoader(){
     if (this._gl) return this._gl;
@@ -528,10 +526,12 @@ AFRAME.registerComponent('sim', {
     }
     return (this._gl = L);
   },
-  loadGLB(cfg, name, done){
-    if (!cfg || !cfg.file) return;
-    this.gltfLoader().load(cfg.file, g => { this.safe(name, () => done(g)); this.assetLog(name, true); },
-      undefined, () => this.assetLog(name, false));
+  loadGLB(cfg, name, done, fail){
+    if (!cfg || !cfg.file){ if (fail) fail(); return; }
+    this.gltfLoader().load(cfg.file,
+      g => { if (!this.safe(name, () => done(g)) && fail) fail(); this.assetLog(name, true); },
+      undefined,
+      () => { this.assetLog(name, false); if (fail) fail(); });
   },
   loadTex(cfg, name, done){
     if (!cfg || !cfg.file) return;
@@ -586,15 +586,29 @@ AFRAME.registerComponent('sim', {
       this.setFootprint(sz.x, sz.z);
       if (this.state === 'intro') this.reset();
     });
+    // pekerja: model bawaan TIDAK ditampilkan selama menunggu (tidak ada "ganti karakter")
     const loadWorker = (holder, key) => this.loadGLB(A.pekerja, key, g => {
       this.fit(g.scene, A.pekerja, true);
+      g.scene.traverse(o => { o.frustumCulled = false; });
       holder.clear(); holder.add(g.scene); holder.arms = null;
       if (holder === this.watcher) holder.add(this.bubble2);
       if (g.animations && g.animations.length) this.playAnim(g, g.scene, A.pekerja);
       else holder.rig = makeRig(g.scene);
-    });
+    }, () => { holder.children.forEach(c => { if (c !== this.bubble2) c.visible = true; }); });
     loadWorker(this.topWorker, 'pekerja.glb');
     loadWorker(this.watcher, 'pekerja.glb (lantai)');
+    // badan & tangan first person
+    this.loadGLB(A.pekerja, 'pekerja.glb (tangan Anda)', g => {
+      const root = new T.Group(); this.el.object3D.add(root);
+      this.fit(g.scene, Object.assign({}, A.pekerja, {rotasiY: A.pekerja.rotasiY || 0}), true);
+      root.add(g.scene); root.updateMatrixWorld(true);
+      g.scene.traverse(o => { o.frustumCulled = false; });
+      const rig = setupFPRig(g.scene);
+      if (!rig){ root.parent.remove(root); this.fpMode = 'code'; console.log('[ASET] pekerja.glb tidak punya tulang lengan, pakai tangan cadangan'); return; }
+      if (rig.head) rig.head.scale.setScalar(.001);         // sembunyikan kepala sendiri
+      this.fp = {root: root, rig: rig};
+      this.fpMode = 'glb';
+    }, () => { this.fpMode = 'code'; });
     this.loadGLB(A.cone, 'cone.glb', g => {
       this.fit(g.scene, A.cone, true);
       this.cones.visible = false;
@@ -658,8 +672,7 @@ AFRAME.registerComponent('sim', {
       [-1, 1].forEach(s => tube(g, M('#9aa3a7'), [0, .05, s * .9], [0, 1.85, s * .9], .008));
       this.lamps.push({g: g, tube: tubeL, x: lx, z: lz});
     }));
-    const broken = this.lamps.find(l => l.x === 0 && l.z === START_Z);
-    broken.tube.material = M('#9a9a92');
+    this.lamps.find(l => l.x === 0 && l.z === START_Z).tube.material = M('#9a9a92');
 
     const up = M('#4e565b', {roughness: .5}), beam = M('#5f686d', {roughness: .5});
     const woodMat = new T.MeshStandardMaterial({map: this.tx.wood, roughness: .8});
@@ -700,7 +713,8 @@ AFRAME.registerComponent('sim', {
     this.holeMark = new T.Mesh(new T.RingGeometry(.4, .47, 40), new T.MeshBasicMaterial({color: '#ff2a2a', transparent: true}));
     this.holeMark.rotation.x = -Math.PI / 2; this.holeMark.position.set(0, .02, 0); W.add(this.holeMark);
 
-    const w2 = makeWorker(); w2.arms[0].rotation.x = -.2; w2.arms[1].rotation.x = -.2;
+    // pekerja di lantai (model bawaan disembunyikan sampai pekerja.glb selesai / gagal dimuat)
+    const w2 = makeWorker(); w2.arms[0].rotation.x = -.2; w2.arms[1].rotation.x = -.2; w2.visible = false;
     this.watcher = new T.Group(); this.watcher.add(w2);
     this.watcher.position.set(-2.9, 0, -4.4); this.watcher.rotation.y = .9; this.world.add(this.watcher);
   },
@@ -719,10 +733,6 @@ AFRAME.registerComponent('sim', {
     [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]].forEach(p => tube(F, O, [p[0], base, p[1]], [p[0], top, p[1]], .03));
     [-hw, hw].forEach(x => {
       for (let y = base; y <= DECK_Y + .01; y += .47) tube(F, O, [x, y, -hd], [x, y, hd], .018);
-      tiers.slice(0, 3).forEach(y => {
-        tube(F, O, [x, y + .05, -hd + .12], [x, y + .3, -hd], .012);
-        tube(F, O, [x, y + .05, hd - .12], [x, y + .3, hd], .012);
-      });
     });
     [-hd, hd].forEach(z => {
       tiers.forEach(y => tube(F, O, [-hw, y, z], [hw, y, z], .022));
@@ -766,7 +776,8 @@ AFRAME.registerComponent('sim', {
     const sh = new T.Mesh(new T.PlaneGeometry(SC_W + .5, SC_D + .5), new T.MeshBasicMaterial({color: '#000', transparent: true, opacity: .18, depthWrite: false}));
     sh.rotation.x = -Math.PI / 2; sh.position.y = .006; body.add(sh); this.shadow = sh;
 
-    const w = makeWorker(); const tw = new T.Group(); tw.add(w); tw.arms = w.arms;
+    const w = makeWorker(); w.visible = false;
+    const tw = new T.Group(); tw.add(w); tw.arms = w.arms;
     tw.position.set(0, DECK_Y, -.15); body.add(tw); this.topWorker = tw;
     this.lanyard = tube(body, G, [0, DECK_Y + 1.35, -.3], [-hw, DECK_Y + 1.0, -hd], .012);
   },
@@ -784,108 +795,125 @@ AFRAME.registerComponent('sim', {
     this.btnEl.addEventListener('click', () => this.onButton());
     this.btnEl.addEventListener('mouseenter', () => { this.hover = true; this.renderPanel(); });
     this.btnEl.addEventListener('mouseleave', () => { this.hover = false; this.renderPanel(); });
+    // balon dialog
     this.bCanvas = canvas(900, 330, () => {});
     this.bTex = texture(this.bCanvas);
-    this.bubble = new T.Mesh(new T.PlaneGeometry(3.4, 1.25), new T.MeshBasicMaterial({map: this.bTex, transparent: true, depthTest: false}));
-    this.bubble.renderOrder = 10; this.bubble.position.set(0, DECK_Y + 2.6, .3); this.body.add(this.bubble);
+    this.bubble = new T.Mesh(new T.PlaneGeometry(2.8, 1.03), new T.MeshBasicMaterial({map: this.bTex, transparent: true, depthTest: false}));
+    this.bubble.renderOrder = 10; this.bubble.position.set(0, DECK_Y + 2.4, .3); this.body.add(this.bubble);
     this.b2Canvas = canvas(900, 330, () => {});
     this.b2Tex = texture(this.b2Canvas);
-    this.bubble2 = new T.Mesh(new T.PlaneGeometry(2.4, .88), new T.MeshBasicMaterial({map: this.b2Tex, transparent: true, depthTest: false}));
-    this.bubble2.renderOrder = 10; this.bubble2.position.set(0, 2.5, 0); this.bubble2.visible = false; this.watcher.add(this.bubble2);
+    this.bubble2 = new T.Mesh(new T.PlaneGeometry(1.5, .55), new T.MeshBasicMaterial({map: this.b2Tex, transparent: true, depthTest: false}));
+    this.bubble2.renderOrder = 10; this.bubble2.position.set(0, 2.25, 0); this.bubble2.visible = false; this.watcher.add(this.bubble2);
+    // strip tugas kecil (menempel di pandangan, bagian atas)
+    this.hCanvas = canvas(1024, 150, () => {});
+    this.hTex = texture(this.hCanvas);
+    this.hud = new T.Mesh(new T.PlaneGeometry(.58, .085), new T.MeshBasicMaterial({map: this.hTex, transparent: true, depthTest: false}));
+    this.hud.renderOrder = 998; this.hud.position.set(0, .2, -.7); this.hud.rotation.x = .25; this.hud.visible = false;
+    this.cam.object3D.add(this.hud);
+    // layar gelap
     this.fadeMat = new T.MeshBasicMaterial({color: '#05090f', transparent: true, opacity: 0, side: T.BackSide, depthTest: false});
     const fade = new T.Mesh(new T.SphereGeometry(.4, 16, 12), this.fadeMat); fade.renderOrder = 999;
     this.cam.object3D.add(fade);
   },
+  showHud(p){ drawHud(this.hCanvas, p); this.hTex.needsUpdate = true; this.hud.visible = true; },
 
-  /* ============ TANGAN FIRST PERSON ============ */
+  /* ============ TANGAN ============ */
   buildHands(){
+    this.fpMode = 'pending';           // pending -> glb (pekerja.glb) / code (cadangan)
     const ctrls = {};
     document.querySelectorAll('.ctrl').forEach(c => { ctrls[c.getAttribute('data-hand')] = c; });
     this.hands = [-1, 1].map(side => {
-      const mesh = makeFPHand(side);
-      mesh.traverse(o => { o.frustumCulled = false; });
-      this.el.object3D.add(mesh);
-      const arm = mesh.userData.arm; arm.traverse(o => { o.frustumCulled = false; }); this.el.object3D.add(arm);
-      return {side: side, mesh: mesh, ctrl: ctrls[side < 0 ? 'left' : 'right'], snap: 0,
-              curl: .25, thumb: .2, index: .25, init: false};
+      const fb = makeFallbackHand(side); fb.visible = false; this.el.object3D.add(fb);
+      return {side: side, fb: fb, ctrl: ctrls[side < 0 ? 'left' : 'right'], snap: 0,
+              pos: new T.Vector3(), quat: new T.Quaternion(), curl: .25, thumb: .2, index: .25, init: false, on: true};
     });
   },
   handPoseDesktop(h, ts, out){
-    // posisi tangan relatif kamera (x kanan, y atas, -z depan) + rotasi
     const s = h.side, st = this.state;
-    let p = [s * .19, -.34, -.42], r = [-.12, -s * .12, -s * .5];
-    if ((st === 'intro' || st === 'eval') && s > 0){ p = [.14, -.25, -.45]; r = [.08, .12, -.35]; }
-    if (st === 'request' || st === 'approach'){ p = [s * .2, -.36, -.4]; }
-    if (st === 'incident' || (st === 'eval' && this.t < .8)){ p = [s * .13, -.1, -.31]; r = [1.45, -s * .15, -s * .1]; }
+    let p = [s * .2, -.4, -.3], r = [-.25, -s * .15, -s * .45];
+    if ((st === 'intro' || st === 'eval') && s > 0){ p = [.13, -.24, -.38]; r = [.1, .1, -.3]; }
+    if (st === 'incident' || (st === 'eval' && this.t < .8)){ p = [s * .12, -.08, -.28]; r = [1.4, -s * .2, -s * .1]; }
     const walk = st === 'approach' || (st === 'push' && this.holding()) ? 1 : 0;
     p[1] += Math.sin(ts * 1.6) * .004 + walk * Math.abs(Math.sin(ts * 6.5 + (s > 0 ? 0 : 1.57))) * .012;
     p[2] += walk * Math.sin(ts * 6.5 + (s > 0 ? 0 : 3.14)) * .01;
-    this.cam.object3D.getWorldPosition(_cp); this.cam.object3D.getWorldQuaternion(_cq);
     out.pos.set(p[0], p[1], p[2]).applyQuaternion(_cq).add(_cp);
     _qe.setFromEuler(_e.set(r[0], r[1], r[2])); out.quat.copy(_cq).multiply(_qe);
-    if (st === 'intro' || st === 'eval'){ out.c = s > 0 ? .85 : .3; out.t = s > 0 ? .7 : .25; out.i = s > 0 ? .02 : .3; }
-    else if (st === 'incident'){ out.c = .05; out.t = .05; out.i = .05; }
-    else { out.c = .3; out.t = .25; out.i = .28; }
-    if (st === 'eval' && this.t < .8){ out.c = .05; out.t = .05; out.i = .05; }
+    if (st === 'intro' || st === 'eval'){ out.c = s > 0 ? .9 : .35; out.t = s > 0 ? .7 : .3; out.i = s > 0 ? 0 : .35; }
+    else { out.c = .35; out.t = .3; out.i = .35; }
+    if (st === 'incident' || (st === 'eval' && this.t < .8)){ out.c = .05; out.t = .05; out.i = .05; }
   },
   handPoseVR(h, out){
     const c = h.ctrl;
-    c.object3D.getWorldPosition(_cp); c.object3D.getWorldQuaternion(_cq);
-    _qe.setFromEuler(_e.set(-.55, 0, -h.side * 1.15));
-    out.quat.copy(_cq).multiply(_qe);
-    out.pos.set(0, -.015, .06).applyQuaternion(_cq).add(_cp);
+    c.object3D.getWorldPosition(out.pos); c.object3D.getWorldQuaternion(out.quat);
+    _qe.setFromEuler(_e.set(-.55, 0, -h.side * 1.15)); out.quat.multiply(_qe);
+    out.pos.add(new T.Vector3(0, -.015, .06).applyQuaternion(out.quat));
     const grip = c._grip ? 1 : 0, trig = c._trig ? 1 : 0;
-    out.c = .28 + .62 * grip; out.t = .25 + .5 * Math.max(grip, trig); out.i = .28 + .62 * Math.max(trig, grip * .9);
+    out.c = .3 + .6 * grip; out.t = .25 + .5 * Math.max(grip, trig); out.i = .3 + .6 * Math.max(trig, grip * .9);
     if (this.state === 'incident'){ out.c = .05; out.t = .05; out.i = .05; }
   },
   updateHands(dt, ts){
+    if (this.fpMode === 'pending') return;
     const inVR = this.el.is('vr-mode');
+    this.cam.object3D.getWorldPosition(_cp); this.cam.object3D.getWorldQuaternion(_cq);
     const out = {pos: new T.Vector3(), quat: new T.Quaternion(), c: 0, t: 0, i: 0};
     this.body.updateWorldMatrix(true, false);
-    this.body.getWorldQuaternion(_bq);
     this.hands.forEach(h => {
-      let visible = true;
-      if (inVR){
-        if (!h.ctrl || !h.ctrl._connected) visible = false;
-        else this.handPoseVR(h, out);
-      } else this.handPoseDesktop(h, ts, out);
-      h.mesh.visible = visible && this.fadeMat.opacity < .9;
-      h.mesh.userData.arm.visible = h.mesh.visible;
-      if (!visible){ h.init = false; return; }
-
-      // tangan menggenggam pegangan scaffolding saat mendorong
-      const holdingThis = this.state === 'push' && (inVR ? (h.ctrl._hold || this.keyHold) : this.holding());
-      const nearBar = this.state === 'push';
-      const target = holdingThis ? 1 : (nearBar && !inVR ? .55 : 0);
-      h.snap += (target - h.snap) * (1 - Math.exp(-dt * 9));
+      h.on = true;
+      if (inVR){ if (!h.ctrl || !h.ctrl._connected){ h.on = false; h.init = false; return; } this.handPoseVR(h, out); }
+      else this.handPoseDesktop(h, ts, out);
+      // menempel ke pegangan scaffolding saat mendorong
+      const grab = this.state === 'push' && (inVR ? (h.ctrl._hold || this.keyHold || this.btnHold) : true);
+      h.snap += ((grab ? 1 : 0) - h.snap) * (1 - Math.exp(-dt * 9));
       if (h.snap > .001){
-        _bp.set(h.side * .36, BAR_Y + .03, SC_D / 2 + .045);
-        this.body.localToWorld(_bp);
-        _qe.setFromEuler(_e.set(-.9, 0, -h.side * .12));
-        _bq.multiply(_qe);
+        _bp.set(h.side * .3, BAR_Y + .045, SC_D / 2 + .02); this.body.localToWorld(_bp);
+        this.body.getWorldQuaternion(_bq); _bq.multiply(_qe.setFromEuler(_e.set(-1.05, 0, -h.side * .15)));
         out.pos.lerp(_bp, h.snap); out.quat.slerp(_bq, h.snap);
-        this.body.getWorldQuaternion(_bq);
         const g = clamp01(h.snap * 1.4);
-        out.c = out.c + (.92 - out.c) * g; out.i = out.i + (.9 - out.i) * g; out.t = out.t + (.75 - out.t) * g;
+        out.c += (.95 - out.c) * g; out.i += (.92 - out.i) * g; out.t += (.8 - out.t) * g;
       }
-
       const k = inVR ? 1 : (h.init ? 1 - Math.exp(-dt * 14) : 1);
-      h.mesh.position.lerp(out.pos, k); h.mesh.quaternion.slerp(out.quat, k);
+      h.pos.lerp(out.pos, k); h.quat.slerp(out.quat, k);
       const kc = 1 - Math.exp(-dt * 12);
       h.curl += (out.c - h.curl) * kc; h.thumb += (out.t - h.thumb) * kc; h.index += (out.i - h.index) * kc;
-      h.mesh.userData.set(h.curl, h.thumb, h.index);
       h.init = true;
-      // lengan bawah: dari pergelangan ke arah bahu (posisi bahu ditaksir dari kepala)
-      const wrist = new T.Vector3(0, 0, .03).applyQuaternion(h.mesh.quaternion).add(h.mesh.position);
-      this.cam.object3D.getWorldPosition(_cp); this.cam.object3D.getWorldQuaternion(_cq);
-      _e.setFromQuaternion(_cq, 'YXZ'); _qe.setFromEuler(_e.set(0, _e.y, 0, 'YXZ'));
-      const shoulder = new T.Vector3(h.side * .19, -.27, .06).applyQuaternion(_qe).add(_cp);
-      const dir = shoulder.sub(wrist); const dist = dir.length(); dir.normalize();
-      const L = Math.min(.27, Math.max(.05, dist - .05));
-      const arm = h.mesh.userData.arm;
-      arm.position.copy(wrist);
-      arm.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir);
-      arm.scale.set(1, L, 1);
+    });
+    const hidden = this.fadeMat.opacity > .9;
+    if (this.fpMode === 'glb') this.poseFPBody(hidden, inVR);
+    else this.hands.forEach(h => {
+      h.fb.visible = h.on && !hidden;
+      h.fb.position.copy(h.pos); h.fb.quaternion.copy(h.quat); h.fb.userData.set(h.curl);
+    });
+  },
+  poseFPBody(hidden, inVR){
+    const fp = this.fp, R = fp.rig;
+    fp.root.visible = !hidden;
+    if (hidden) return;
+    _e.setFromQuaternion(_cq, 'YXZ'); const yaw = _e.y;
+    const fwd = new T.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), right = new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    fp.root.rotation.set(0, yaw + Math.PI, 0);
+    fp.root.position.set(_cp.x, _cp.y - R.eyeH, _cp.z).addScaledVector(fwd, -.1);
+    R.bones.forEach((b, i) => b.quaternion.copy(R.rest[i]));
+    fp.root.updateMatrixWorld(true);
+    // condong ke depan jika tangan tidak sampai ke pegangan
+    let lean = 0;
+    this.hands.forEach(h => {
+      if (!h.on || h.snap < .3) return;
+      const S = R.sides[h.side], sp = S.A.getWorldPosition(new T.Vector3());
+      lean = Math.max(lean, h.pos.distanceTo(sp) - (S.L1 + S.L2) * .97);
+    });
+    if (lean > 0){ fp.root.position.addScaledVector(fwd, Math.min(lean, .3)); fp.root.updateMatrixWorld(true); }
+    this.hands.forEach(h => {
+      const S = R.sides[h.side];
+      let target = h.pos, q = h.quat;
+      if (!h.on){   // VR tanpa controller: lengan turun santai
+        const sp = S.A.getWorldPosition(new T.Vector3());
+        target = sp.clone().add(new T.Vector3(0, -(S.L1 + S.L2) * .95, 0)).addScaledVector(fwd, .08);
+        q = _qe.setFromUnitVectors(new T.Vector3(0, 0, -1), new T.Vector3(0, -1, 0)).clone();
+      }
+      const fingerDir = new T.Vector3(0, 0, -1).applyQuaternion(q);
+      const palm = new T.Vector3(0, -1, 0).applyQuaternion(q);
+      const pole = new T.Vector3(0, -1, 0).addScaledVector(right, h.side * .7).addScaledVector(fwd, -.3);
+      solveArm(S, target, pole, fingerDir, palm, h.curl, h.thumb, h.index);
     });
   },
 
@@ -915,7 +943,6 @@ AFRAME.registerComponent('sim', {
 
   /* ============ INPUT ============ */
   bindInput(){
-    // VR controller: trigger / grip
     document.querySelectorAll('.ctrl').forEach(c => {
       c.addEventListener('controllerconnected', () => { c._connected = true; });
       c.addEventListener('controllerdisconnected', () => { c._connected = false; c._hold = c._grip = c._trig = false; });
@@ -924,14 +951,6 @@ AFRAME.registerComponent('sim', {
       c.addEventListener('gripdown',    () => { c._grip = true; c._hold = true; });
       c.addEventListener('gripup',      () => { c._grip = false; c._hold = !!c._trig; });
     });
-    // Hand tracking Quest (tanpa controller): cubit (pinch) = tekan tombol / dorong
-    document.querySelectorAll('.htrack').forEach(h => {
-      h.addEventListener('pinchstarted', () => {
-        if (this.state === 'intro' || this.state === 'eval') this.onButton(); else h._hold = true;
-      });
-      h.addEventListener('pinchended', () => { h._hold = false; });
-    });
-    // Laptop: tahan SPASI / W, atau klik-tahan mouse di layar
     window.addEventListener('keydown', e => { if (e.code === 'Space' || e.code === 'KeyW'){ this.keyHold = true; SND.init(); e.preventDefault(); } });
     window.addEventListener('keyup', e => { if (e.code === 'Space' || e.code === 'KeyW') this.keyHold = false; });
     const down = e => { if (e.target && e.target.tagName === 'CANVAS' && (e.button === undefined || e.button === 0)){ this.btnHold = true; SND.init(); } };
@@ -941,7 +960,7 @@ AFRAME.registerComponent('sim', {
   },
   holding(){
     let h = this.keyHold || this.btnHold;
-    document.querySelectorAll('.ctrl, .htrack').forEach(c => { if (c._hold) h = true; });
+    document.querySelectorAll('.ctrl').forEach(c => { if (c._hold) h = true; });
     return h;
   },
 
@@ -953,7 +972,7 @@ AFRAME.registerComponent('sim', {
     this.topWorker.visible = true; this.lanyard.visible = true; this.shadow.visible = true;
     this.poseRepair();
     this.topMode = 'repair'; this.floorMode = 'idle';
-    this.bubble.visible = false; this.bubble2.visible = false; this.holeMark.visible = false;
+    this.bubble.visible = false; this.bubble2.visible = false; this.holeMark.visible = false; this.hud.visible = false;
     this.fadeMat.opacity = 0;
     this.rig.object3D.position.set(0, 0, START_Z + SC_D / 2 + 5.2);
     SND.stopRoll();
@@ -985,15 +1004,6 @@ AFRAME.registerComponent('sim', {
     }
   },
 
-  showPushPanel(){
-    this.placePanel(-.95, 1.62, -.25, 1.25, -.1);
-    this.setPanel({
-      tag: 'TUGAS', title: 'Dorong Scaffolding',
-      blocks: [{lines: ['Pegang pegangan scaffolding. VR: TAHAN TRIGGER / GRIP.  Laptop: TAHAN KLIK MOUSE / SPASI.']}],
-      progress: this.progress
-    }, 560);
-  },
-
   tick(time, dtMs){
     const dt = Math.min(dtMs || 16, 50) / 1000;
     this.t += dt;
@@ -1018,7 +1028,7 @@ AFRAME.registerComponent('sim', {
     }
     if (this.state === 'approach' && !this.el.is('vr-mode')){
       const lc = this.cam.components['look-controls'];
-      if (lc && lc.pitchObject){ const pk = 1 - Math.exp(-dt * 2.5); lc.pitchObject.rotation.x += (-.5 - lc.pitchObject.rotation.x) * pk; lc.yawObject.rotation.y += (0 - lc.yawObject.rotation.y) * pk; }
+      if (lc && lc.pitchObject){ const pk = 1 - Math.exp(-dt * 2.5); lc.pitchObject.rotation.x += (-.62 - lc.pitchObject.rotation.x) * pk; lc.yawObject.rotation.y += (0 - lc.yawObject.rotation.y) * pk; }
     }
     if (this.state === 'approach'){
       const k = ease.inOut(clamp01(this.t / 2.2));
@@ -1032,7 +1042,7 @@ AFRAME.registerComponent('sim', {
         this.say2('Ayo, geser ke depan!\nTerus... terus!');
         SND.say('Ayo, geser ke depan. Terus, terus!');
         SND.startRoll();
-        this.showPushPanel();
+        this.showHud(this.progress);
       }
     }
     if (this.state === 'push'){
@@ -1048,7 +1058,7 @@ AFRAME.registerComponent('sim', {
       }
       SND.rollLevel(hold ? 1 : 0);
       const p = clamp01((this.scRoot.position.z - START_Z) / total);
-      if (Math.abs(p - this.progress) > .01){ this.progress = p; this.panelData.progress = p; this.renderPanel(); }
+      if (Math.abs(p - this.progress) > .01){ this.progress = p; this.showHud(p); }
       if (p > .45 && !this.saidSlow){ this.saidSlow = true; this.say('Pelan-pelan ya...'); setTimeout(() => { if (this.state === 'push') this.bubble.visible = false; }, 1800); }
       if (this.scRoot.position.z <= STOP_Z + 1e-4) this.startIncident();
     }
@@ -1063,7 +1073,7 @@ AFRAME.registerComponent('sim', {
   startIncident(){
     this.state = 'incident'; this.t = 0;
     SND.rollLevel(0); SND.stopRoll(); SND.thump(110, .7, .35);
-    this.hidePanel();
+    this.hud.visible = false;
     this.posePanic();
     this.topMode = 'panic'; this.floorMode = 'panic'; this.bubble2.visible = false;
     this.say('AWAS!!!', true);
@@ -1078,8 +1088,7 @@ AFRAME.registerComponent('sim', {
     const fall = ease.inQ(clamp01((t - 1.1) / 1.6));
     P.rotation.x = -(.03 * drop + .12 * lean + 1.25 * fall);
     P.rotation.z = (.04 * drop + .1 * lean + .32 * fall);
-    // pemain mundur sedikit karena kaget
-    if (t < .9) this.rig.object3D.position.z += dt_back(t) ;
+    if (t < .9) this.rig.object3D.position.z += .012 * (1 - t / .9);     // mundur karena kaget
     if (t > .25 && !this.flags.creak){ this.flags.creak = 1; SND.creak(); }
     if (t > 1.2 && !this.flags.bubble){ this.flags.bubble = 1; this.bubble.visible = false; }
     if (t > 2.0) this.fadeMat.opacity = clamp01((t - 2.0) / .55) * .95;
@@ -1106,8 +1115,6 @@ AFRAME.registerComponent('sim', {
     }
   }
 });
-// langkah mundur pemain saat kaget (meter per frame, kecil)
-function dt_back(t){ return .012 * (1 - t / .9); }
 </script>
 </head>
 <body>
@@ -1118,7 +1125,7 @@ function dt_back(t){ return .012 * (1 - t / .9); }
   background="color: #8d969a"
   fog="type: linear; color: #9aa2a6; near: 14; far: 40"
   cursor="rayOrigin: mouse" raycaster="objects: .clickable; far: 20"
-  webxr="optionalFeatures: local-floor, hand-tracking"
+  webxr="optionalFeatures: local-floor"
   loading-screen="dotsColor: #ffb020; backgroundColor: #0e1b2a">
 
   <a-entity light="type: hemisphere; color: #ffffff; groundColor: #6f777b; intensity: 0.95"></a-entity>
@@ -1126,13 +1133,10 @@ function dt_back(t){ return .012 * (1 - t / .9); }
   <a-entity light="type: ambient; color: #ffffff; intensity: 0.25"></a-entity>
 
   <a-entity id="rig" position="0 0 2.22">
-    <a-entity id="cam" camera look-controls="pointerLockEnabled: false" wasd-controls="enabled: false" position="0 1.65 0"></a-entity>
-    <!-- controller Quest: model controller disembunyikan, diganti tangan sarung tangan -->
+    <a-entity id="cam" camera="near: 0.03" look-controls="pointerLockEnabled: false" wasd-controls="enabled: false" position="0 1.65 0"></a-entity>
+    <!-- controller Quest: model controller disembunyikan, diganti tangan pekerja.glb -->
     <a-entity class="ctrl" data-hand="right" laser-controls="hand: right; model: false" raycaster="objects: .clickable; far: 20; lineColor: #ffb020; lineOpacity: 0.8"></a-entity>
     <a-entity class="ctrl" data-hand="left"  laser-controls="hand: left; model: false"  raycaster="objects: .clickable; far: 20; lineColor: #ffb020; lineOpacity: 0.8"></a-entity>
-    <!-- hand tracking Quest (tanpa controller) -->
-    <a-entity class="htrack" hand-tracking-controls="hand: left; modelColor: #2f3438"></a-entity>
-    <a-entity class="htrack" hand-tracking-controls="hand: right; modelColor: #2f3438"></a-entity>
     <a-entity id="panel" position="0 1.4 -1">
       <a-plane id="panelBtn" width="0.5" height="0.1" material="color: #fff; transparent: true; opacity: 0.001; depthWrite: false"></a-plane>
     </a-entity>
