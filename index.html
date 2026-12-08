@@ -321,7 +321,7 @@ const START_Z = -3.6;                    // posisi awal scaffolding
 const HOLE = {x: -SC_W / 2, z: -6.55};   // lubang di jalur roda depan-kiri
 let STOP_Z = HOLE.z + SC_D / 2;          // roda masuk lubang
 const PUSH_SPEED = .42;                  // m/detik
-const PLAYER_OFFSET = .36;               // jarak kepala pemain di belakang pegangan scaffolding
+const PLAYER_OFFSET = .32;               // jarak kepala pemain di belakang pegangan scaffolding
 const BAR_Y = 1.05;                      // tinggi pegangan dorong
 
 /* =====================================================================
@@ -484,6 +484,11 @@ function solveArm(S, target, poleW, fingerDirW, palmW, curl, thumb, index){
       turnBone(H, fingerDirW, ang);
     }
   }
+  // model tanpa tulang jari: tekuk pergelangan agar telapak membungkus pegangan
+  if (S.fingers.length < 3 && curl > .4){
+    const lat = new T.Vector3().crossVectors(fingerDirW, palmW).normalize();
+    turnBone(H, lat, -(curl - .4) * .9);
+  }
   // jari menggenggam
   S.fingers.forEach(f => {
     const ang = f.thumb ? thumb * .55 : (f.index ? index : curl) * 1.15;
@@ -606,6 +611,15 @@ AFRAME.registerComponent('sim', {
       const rig = setupFPRig(g.scene);
       if (!rig){ root.parent.remove(root); this.fpMode = 'code'; console.log('[ASET] pekerja.glb tidak punya tulang lengan, pakai tangan cadangan'); return; }
       if (rig.head) rig.head.scale.setScalar(.001);         // sembunyikan kepala sendiri
+      // potong (clip) kepala & leher agar kamera tidak berada di dalam kepala model
+      this.fpClip = new T.Plane(new T.Vector3(0, -1, 0), 0);
+      this.el.renderer.localClippingEnabled = true;
+      g.scene.traverse(o => {
+        if (!o.isMesh) return;
+        const fix = m => { m = m.clone(); m.clippingPlanes = [this.fpClip]; return m; };
+        o.material = Array.isArray(o.material) ? o.material.map(fix) : fix(o.material);
+      });
+      console.log('[ASET] tangan Anda: tulang jari terdeteksi kiri=' + rig.sides[-1].fingers.length + ', kanan=' + rig.sides[1].fingers.length);
       this.fp = {root: root, rig: rig};
       this.fpMode = 'glb';
     }, () => { this.fpMode = 'code'; });
@@ -832,7 +846,7 @@ AFRAME.registerComponent('sim', {
     const s = h.side, st = this.state;
     let p = [s * .2, -.4, -.3], r = [-.25, -s * .15, -s * .45];
     if ((st === 'intro' || st === 'eval') && s > 0){ p = [.13, -.24, -.38]; r = [.1, .1, -.3]; }
-    if (st === 'incident' || (st === 'eval' && this.t < .8)){ p = [s * .12, -.08, -.28]; r = [1.4, -s * .2, -s * .1]; }
+    if (st === 'incident' || (st === 'eval' && this.t < .8)){ p = [s * .15, -.2, -.3]; r = [1.2, -s * .2, -s * .1]; }
     const walk = st === 'approach' || (st === 'push' && this.holding()) ? 1 : 0;
     p[1] += Math.sin(ts * 1.6) * .004 + walk * Math.abs(Math.sin(ts * 6.5 + (s > 0 ? 0 : 1.57))) * .012;
     p[2] += walk * Math.sin(ts * 6.5 + (s > 0 ? 0 : 3.14)) * .01;
@@ -891,7 +905,8 @@ AFRAME.registerComponent('sim', {
     _e.setFromQuaternion(_cq, 'YXZ'); const yaw = _e.y;
     const fwd = new T.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), right = new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
     fp.root.rotation.set(0, yaw + Math.PI, 0);
-    fp.root.position.set(_cp.x, _cp.y - R.eyeH, _cp.z).addScaledVector(fwd, -.1);
+    fp.root.position.set(_cp.x, _cp.y - R.eyeH, _cp.z).addScaledVector(fwd, -.04);
+    this.fpClip.constant = _cp.y - .14;      // potong semua bagian di atas leher (kepala, mata, gigi)
     R.bones.forEach((b, i) => b.quaternion.copy(R.rest[i]));
     fp.root.updateMatrixWorld(true);
     // condong ke depan jika tangan tidak sampai ke pegangan
@@ -901,7 +916,7 @@ AFRAME.registerComponent('sim', {
       const S = R.sides[h.side], sp = S.A.getWorldPosition(new T.Vector3());
       lean = Math.max(lean, h.pos.distanceTo(sp) - (S.L1 + S.L2) * .97);
     });
-    if (lean > 0){ fp.root.position.addScaledVector(fwd, Math.min(lean, .3)); fp.root.updateMatrixWorld(true); }
+    if (lean > 0){ fp.root.position.addScaledVector(fwd, Math.min(lean, .16)); fp.root.updateMatrixWorld(true); }
     this.hands.forEach(h => {
       const S = R.sides[h.side];
       let target = h.pos, q = h.quat;
