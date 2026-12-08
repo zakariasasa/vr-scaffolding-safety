@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulasi K3 VR - LOTO Robot Cell</title>
+<style>
+  body{margin:0;font-family:"Segoe UI",Roboto,Arial,sans-serif}
+  #err{display:none;position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:50;width:min(640px,92vw);
+       background:#b3261e;color:#fff;padding:12px 16px;border-radius:10px;font-size:13px;line-height:1.5}
+  #home{position:fixed;left:14px;bottom:14px;z-index:40;background:rgba(13,26,40,.85);color:#fff;text-decoration:none;
+        font-size:13px;padding:9px 14px;border-radius:10px;border:1px solid #2c4058}
+</style>
+<script>
+window.showErr = function(t, x){ var s = function(){ var b = document.getElementById('err'); if (!b) return false;
+  b.innerHTML = '<b>' + t + '</b><br>' + x; b.style.display = 'block'; return true; };
+  if (!s()) document.addEventListener('DOMContentLoaded', s); };
+window.addEventListener('error', function(e){ if (e.message) window.showErr('Terjadi error pada program', e.message + (e.lineno ? ' (baris ' + e.lineno + ')' : '')); });
+</script>
+<script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+<script>
+/* =====================================================================
+   SIMULASI K3 VR - MODUL 02 : LOTO ROBOT CELL
+   Operator mendengar bunyi aneh di dalam robot cell, masuk ke dalam
+   fence tanpa LOTO saat robot & conveyor masih jalan -> tertabrak arm.
+   ===================================================================== */
+const T = THREE;
+const BOX = new T.BoxGeometry(1, 1, 1), CYL = new T.CylinderGeometry(1, 1, 1, 18);
+const _mc = {};
+function M(c, o){ const k = c + JSON.stringify(o || {}); if (!_mc[k]) _mc[k] = new T.MeshStandardMaterial(Object.assign({color: c, roughness: .6, metalness: .1}, o || {})); return _mc[k]; }
+function box(g, m, w, h, d, x, y, z){ const b = new T.Mesh(BOX, m); b.scale.set(w, h, d); b.position.set(x, y, z); g.add(b); return b; }
+function cyl(g, m, r, h, x, y, z, rx, rz){ const c = new T.Mesh(CYL, m); c.scale.set(r, h, r); c.position.set(x, y, z); c.rotation.set(rx || 0, 0, rz || 0); g.add(c); return c; }
+function cv(w, h){ const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function tex(c){ const t = new T.CanvasTexture(c); if ('colorSpace' in t) t.colorSpace = T.SRGBColorSpace; return t; }
+function rr(x, a, b, w, h, r){ x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r); x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); }
+function wrap(x, s, px, py, mw, lh){ let l = '', y = py; s.split(' ').forEach(w => { const t = l + w + ' '; if (x.measureText(t).width > mw && l){ x.fillText(l, px, y); l = w + ' '; y += lh; } else l = t; }); x.fillText(l, px, y); return y + lh; }
+const cl = v => Math.max(0, Math.min(1, v)), eio = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+function angLerp(a, b, k){ let d = ((b - a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; return a + d * k; }
+
+/* ---------------- SUARA ---------------- */
+const SND = {
+  ac: null, nodes: [],
+  init(){ if (!this.ac){ try { this.ac = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ return null; } }
+          if (this.ac.state === 'suspended') this.ac.resume(); return this.ac; },
+  noise(sec){ const C = this.ac, b = C.createBuffer(1, C.sampleRate * sec, C.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; },
+  factory(){
+    const C = this.init(); if (!C || this.nodes.length) return;
+    const s = C.createBufferSource(), f = C.createBiquadFilter(), g = C.createGain();      // dengung pabrik
+    s.buffer = this.noise(2); s.loop = true; f.type = 'lowpass'; f.frequency.value = 380; g.gain.value = .13;
+    s.connect(f).connect(g).connect(C.destination); s.start();
+    const o = C.createOscillator(), g2 = C.createGain(); o.type = 'sawtooth'; o.frequency.value = 58; g2.gain.value = .02;  // motor
+    o.connect(g2).connect(C.destination); o.start();
+    this.nodes.push(s, o);
+  },
+  stopAll(){ this.nodes.forEach(n => { try { n.stop(); } catch(e){} }); this.nodes = []; },
+  tone(f, v, d, type){ const C = this.init(); if (!C) return; const o = C.createOscillator(), g = C.createGain();
+    o.type = type || 'sine'; o.frequency.setValueAtTime(f, C.currentTime); o.frequency.exponentialRampToValueAtTime(f * .5, C.currentTime + d);
+    g.gain.setValueAtTime(v, C.currentTime); g.gain.exponentialRampToValueAtTime(.001, C.currentTime + d); o.connect(g).connect(C.destination); o.start(); o.stop(C.currentTime + d); },
+  clank(){ this.tone(320, .25, .18, 'square'); setTimeout(() => this.tone(210, .2, .25, 'square'), 90); },   // bunyi aneh
+  servo(){ const C = this.init(); if (!C) return; const o = C.createOscillator(), g = C.createGain(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(300, C.currentTime); o.frequency.linearRampToValueAtTime(900, C.currentTime + .45);
+    g.gain.setValueAtTime(.12, C.currentTime); g.gain.exponentialRampToValueAtTime(.001, C.currentTime + .55); o.connect(g).connect(C.destination); o.start(); o.stop(C.currentTime + .55); },
+  hit(){ const C = this.init(); if (!C) return; const s = C.createBufferSource(), f = C.createBiquadFilter(), g = C.createGain();
+    s.buffer = this.noise(.8); f.type = 'lowpass'; f.frequency.value = 900; g.gain.setValueAtTime(1, C.currentTime); g.gain.exponentialRampToValueAtTime(.001, C.currentTime + .7);
+    s.connect(f).connect(g).connect(C.destination); s.start(); this.tone(60, .9, .6); },
+  beat(){ this.tone(55, .5, .22); setTimeout(() => this.tone(50, .4, .25), 230); },
+  click(){ this.tone(700, .08, .08); }
+};
+
+/* ---------------- ROBOT ARM ---------------- */
+function makeRobot(){
+  const Y = M('#f2b705', {roughness: .45, metalness: .2}), D = M('#3a3f45', {roughness: .5}), G = M('#7d858c', {roughness: .4, metalness: .5});
+  const r = new T.Group();
+  box(r, D, .9, .12, .9, 0, .06, 0);
+  cyl(r, Y, .34, .32, 0, .28, 0);
+  const j1 = new T.Group(); j1.position.y = .44; r.add(j1);
+  cyl(j1, Y, .32, .22, 0, .11, 0);
+  box(j1, Y, .5, .5, .45, 0, .45, -.05);
+  const j2 = new T.Group(); j2.position.set(0, .62, 0); j1.add(j2);
+  cyl(j2, D, .17, .62, 0, 0, 0, 0, Math.PI / 2);
+  box(j2, Y, .26, 1.05, .3, .22, .5, 0);
+  box(j2, D, .1, .5, .1, -.2, .4, -.12);
+  const j3 = new T.Group(); j3.position.set(.22, 1.02, 0); j2.add(j3);
+  cyl(j3, Y, .16, .44, 0, 0, 0, 0, Math.PI / 2);
+  box(j3, Y, .22, .3, .34, 0, .1, -.08);
+  box(j3, Y, .18, .85, .18, 0, .55, 0);
+  const j4 = new T.Group(); j4.position.set(0, 1.0, 0); j3.add(j4);
+  cyl(j4, D, .1, .18, 0, 0, 0);
+  box(j4, D, .34, .12, .34, 0, .12, 0);
+  box(j4, G, .05, .22, .1, -.12, .28, 0); box(j4, G, .05, .22, .1, .12, .28, 0);
+  r.j = [j1, j2, j3, j4];
+  return r;
+}
+
+/* ---------------- PANEL ---------------- */
+function drawPanel(c, p, hover){
+  const x = c.getContext('2d'), w = c.width, h = c.height;
+  x.clearRect(0, 0, w, h);
+  x.fillStyle = 'rgba(13,26,40,.95)'; rr(x, 0, 0, w, h, 34); x.fill();
+  x.save(); rr(x, 0, 0, w, h, 34); x.clip(); x.fillStyle = p.accent || '#f2b705'; x.fillRect(0, 0, w, 112); x.restore();
+  x.fillStyle = '#16202b'; x.font = 'bold 26px Segoe UI, Arial'; x.fillText(p.tag, 48, 44);
+  x.font = 'bold 44px Segoe UI, Arial'; x.fillText(p.title, 48, 92);
+  let y = 172;
+  (p.blocks || []).forEach(b => {
+    if (b.head){ x.fillStyle = b.color || '#ffb020'; x.font = 'bold 30px Segoe UI, Arial'; x.fillText(b.head, 48, y); y += 46; }
+    (b.lines || []).forEach(l => { x.font = '28px Segoe UI, Arial';
+      if (b.bullet){ x.fillStyle = b.color || '#ffb020'; x.beginPath(); x.arc(60, y - 9, 7, 0, 7); x.fill(); }
+      x.fillStyle = '#e8eef4'; y = wrap(x, l, b.bullet ? 82 : 48, y, w - (b.bullet ? 130 : 96), 40); });
+    y += 18;
+  });
+  const n = (p.buttons || []).length, bw = n > 1 ? 400 : 440, gap = 40, tot = n * bw + (n - 1) * gap;
+  (p.buttons || []).forEach((b, i) => {
+    const bx = (w - tot) / 2 + i * (bw + gap), by = h - 136;
+    x.fillStyle = hover === i ? '#ffd060' : (b.alt ? '#2b3f55' : '#ffb020'); rr(x, bx, by, bw, 96, 48); x.fill();
+    x.fillStyle = b.alt ? '#ffffff' : '#16202b'; x.font = 'bold 36px Segoe UI, Arial'; x.textAlign = 'center';
+    x.fillText(b.label, bx + bw / 2, by + 61); x.textAlign = 'left';
+  });
+}
+
+/* ---------------- KONFIGURASI POSISI ---------------- */
+const P_START = new T.Vector3(0, 0, 1.6);      // posisi awal operator (luar fence)
+const P_GATE  = new T.Vector3(1.55, 0, -2.15);  // depan pintu fence
+const P_IN    = new T.Vector3(1.6, 0, -4.05);   // titik pemeriksaan (dalam fence)
+const NOISE   = new T.Vector3(1.75, .95, -5.45); // sumber bunyi aneh (roller conveyor)
+
+AFRAME.registerComponent('loto', {
+  init(){
+    this.cam = document.getElementById('cam'); this.rig = document.getElementById('rig');
+    this.world = new T.Group(); this.el.object3D.add(this.world);
+    this.build(); this.buildUI();
+    this.keyHold = false;
+    this.reset();
+  },
+
+  /* ============ LINGKUNGAN ============ */
+  build(){
+    const W = this.world;
+    // lantai
+    const fc = cv(512, 512), fx = fc.getContext('2d'); fx.fillStyle = '#5d6469'; fx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 7000; i++){ const v = 80 + Math.random() * 40 | 0; fx.fillStyle = `rgba(${v},${v + 5},${v + 8},.25)`; fx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2); }
+    const ft = tex(fc); ft.wrapS = ft.wrapT = T.RepeatWrapping; ft.repeat.set(8, 8);
+    const floor = new T.Mesh(new T.PlaneGeometry(30, 30), new T.MeshStandardMaterial({map: ft, roughness: .7}));
+    floor.rotation.x = -Math.PI / 2; floor.position.z = -4; W.add(floor);
+    // garis kuning walkway
+    [[-4.6, -6], [4.6, -6]].forEach(p => box(W, M('#f2c200'), .1, .01, 8, p[0], .005, p[1]));
+    box(W, M('#f2c200'), 9.3, .01, .1, 0, .005, -2.4);
+    // dinding & atap gudang
+    const wc = cv(256, 64), wx = wc.getContext('2d'); const gr = wx.createLinearGradient(0, 0, 64, 0);
+    gr.addColorStop(0, '#9aa3a8'); gr.addColorStop(.4, '#c3c9cc'); gr.addColorStop(.7, '#8e979c'); gr.addColorStop(1, '#9aa3a8');
+    for (let i = 0; i < 4; i++){ wx.save(); wx.translate(i * 64, 0); wx.fillStyle = gr; wx.fillRect(0, 0, 64, 64); wx.restore(); }
+    const wt = tex(wc); wt.wrapS = wt.wrapT = T.RepeatWrapping; wt.repeat.set(40, 1);
+    const wm = new T.MeshStandardMaterial({map: wt, roughness: .6});
+    const bw = new T.Mesh(new T.PlaneGeometry(30, 9), wm); bw.position.set(0, 4.5, -14); W.add(bw);
+    [-13, 13].forEach(x => { const s = new T.Mesh(new T.PlaneGeometry(22, 9), wm); s.position.set(x, 4.5, -4); s.rotation.y = x < 0 ? Math.PI / 2 : -Math.PI / 2; W.add(s); });
+    const fw = new T.Mesh(new T.PlaneGeometry(30, 9), wm); fw.position.set(0, 4.5, 6); fw.rotation.y = Math.PI; W.add(fw);
+    const roof = new T.Mesh(new T.PlaneGeometry(30, 22), M('#4b5258', {side: T.DoubleSide})); roof.rotation.x = Math.PI / 2; roof.position.set(0, 9, -4); W.add(roof);
+    for (let x = -10; x <= 10; x += 5){
+      box(W, M('#3b4246'), .3, .5, 20, x, 8.6, -4);
+      const lg = new T.Group(); lg.position.set(x, 6.5, -5); W.add(lg);
+      box(lg, M('#eeeeea'), .3, .08, 2.4, 0, 0, 0);
+      box(lg, new T.MeshStandardMaterial({color: '#fffdf0', emissive: '#fff6d8', emissiveIntensity: .9}), .2, .03, 2.3, 0, -.05, 0);
+    }
+
+    // FENCE (mesh pengaman)
+    const mc = cv(128, 128), mx = mc.getContext('2d');
+    mx.strokeStyle = '#d9dcdf'; mx.lineWidth = 3;
+    for (let i = 0; i <= 128; i += 16){ mx.beginPath(); mx.moveTo(i, 0); mx.lineTo(i, 128); mx.stroke(); mx.beginPath(); mx.moveTo(0, i); mx.lineTo(128, i); mx.stroke(); }
+    const meshTex = tex(mc); meshTex.wrapS = meshTex.wrapT = T.RepeatWrapping;
+    const meshMat = h => { const t = meshTex.clone(); t.needsUpdate = true; t.repeat.set(6, h * 6); return new T.MeshStandardMaterial({map: t, transparent: true, alphaTest: .3, side: T.DoubleSide, roughness: .5, metalness: .4}); };
+    const post = M('#c8ccd0', {metalness: .4, roughness: .4}), kick = M('#d6d9dc', {roughness: .5});
+    const xs = [-4.5, -3.5, -2.5, -1.5, -.5, .5, 1.05, 2.05, 3.0, 3.75, 4.5];
+    const fenceSide = (pts, along) => {
+      for (let i = 0; i < pts.length - 1; i++){
+        const a = pts[i], b = pts[i + 1];
+        if (along === 'front' && a === 1.05) continue;                    // lubang pintu
+        const len = Math.abs(b - a), mid = (a + b) / 2;
+        const panel = new T.Mesh(new T.PlaneGeometry(len - .05, 1.7), meshMat(1));
+        if (along === 'front' || along === 'back'){
+          const z = along === 'front' ? -2.6 : -9.4;
+          panel.position.set(mid, 1.15, z); W.add(panel); box(W, kick, len, .3, .03, mid, .15, z);
+          box(W, post, .06, 2.1, .06, a, 1.05, z); box(W, post, len, .05, .05, mid, 2.05, z);
+        } else {
+          const x = along === 'left' ? -4.5 : 4.5;
+          panel.rotation.y = Math.PI / 2; panel.position.set(x, 1.15, mid); W.add(panel); box(W, kick, .03, .3, len, x, .15, mid);
+          box(W, post, .06, 2.1, .06, x, 1.05, a); box(W, post, .05, .05, len, x, 2.05, mid);
+        }
+      }
+    };
+    fenceSide(xs, 'front'); fenceSide(xs, 'back');
+    const zs = [-9.4, -8.4, -7.4, -6.4, -5.4, -4.4, -3.5, -2.6];
+    fenceSide(zs, 'left'); fenceSide(zs, 'right');
+    box(W, post, .06, 2.1, .06, 4.5, 1.05, -2.6); box(W, post, .06, 2.1, .06, 4.5, 1.05, -9.4);
+    // pintu fence (engsel di x=1.05)
+    this.gate = new T.Group(); this.gate.position.set(1.05, 0, -2.6); W.add(this.gate);
+    const gp = new T.Mesh(new T.PlaneGeometry(.95, 1.7), meshMat(1)); gp.position.set(.5, 1.15, 0); this.gate.add(gp);
+    box(this.gate, post, .04, 2.0, .04, .02, 1.05, 0); box(this.gate, post, .04, 2.0, .04, .98, 1.05, 0);
+    box(this.gate, post, 1.0, .04, .04, .5, 2.05, 0); box(this.gate, kick, 1.0, .3, .03, .5, .15, 0);
+    box(this.gate, M('#222'), .04, .2, .06, .9, 1.05, .04);
+    // interlock pintu (di-bypass)
+    box(W, M('#f2c200'), .1, .16, .08, 2.12, 1.1, -2.55);
+    const tag = cv(256, 128), tx = tag.getContext('2d'); tx.fillStyle = '#e0242b'; tx.fillRect(0, 0, 256, 128);
+    tx.fillStyle = '#fff'; tx.font = 'bold 30px Arial'; tx.textAlign = 'center'; tx.fillText('INTERLOCK', 128, 52); tx.fillText('BYPASS', 128, 94);
+    const tagM = new T.Mesh(new T.PlaneGeometry(.18, .09), new T.MeshBasicMaterial({map: tex(tag)})); tagM.position.set(2.12, .95, -2.5); W.add(tagM);
+    // stack light
+    box(W, post, .03, .5, .03, 0, 2.35, -2.6);
+    [['#2ecc40', 2.55], ['#f2c200', 2.45], ['#e0242b', 2.35]].forEach(([c, y], i) => {
+      const m = new T.MeshStandardMaterial({color: c, emissive: c, emissiveIntensity: i === 0 ? 1.2 : .05});
+      cyl(W, m, .05, .09, 0, y, -2.6); if (i === 0) this.greenLight = m;
+    });
+    // panel listrik LOTO (MAIN POWER) di luar fence
+    const lp = new T.Group(); lp.position.set(-1.4, 0, -2.45); W.add(lp);
+    box(lp, M('#8e979c', {metalness: .3}), .6, .8, .2, 0, 1.3, 0);
+    const lc = cv(256, 128), lx = lc.getContext('2d'); lx.fillStyle = '#fff'; lx.fillRect(0, 0, 256, 128);
+    lx.fillStyle = '#e0242b'; lx.font = 'bold 34px Arial'; lx.textAlign = 'center'; lx.fillText('MAIN POWER', 128, 50);
+    lx.fillStyle = '#16233a'; lx.font = 'bold 24px Arial'; lx.fillText('LOTO POINT', 128, 92);
+    const lb = new T.Mesh(new T.PlaneGeometry(.5, .25), new T.MeshBasicMaterial({map: tex(lc)})); lb.position.set(0, 1.55, .105); lp.add(lb);
+    box(lp, M('#e0242b'), .08, .22, .08, 0, 1.2, .14);
+    box(lp, M('#555'), .5, 1.0, .05, 0, .5, 0);
+    // tanda bahaya
+    const sc = cv(256, 256), sx = sc.getContext('2d'); sx.fillStyle = '#f2c200'; sx.fillRect(0, 0, 256, 256);
+    sx.fillStyle = '#16202b'; sx.beginPath(); sx.moveTo(128, 30); sx.lineTo(225, 200); sx.lineTo(31, 200); sx.closePath(); sx.fill();
+    sx.fillStyle = '#f2c200'; sx.font = 'bold 120px Arial'; sx.textAlign = 'center'; sx.fillText('!', 128, 185);
+    sx.fillStyle = '#16202b'; sx.font = 'bold 26px Arial'; sx.fillText('ROBOT AREA', 128, 240);
+    const sg = new T.Mesh(new T.PlaneGeometry(.4, .4), new T.MeshBasicMaterial({map: tex(sc)})); sg.position.set(-.4, 1.5, -2.57); W.add(sg);
+
+    // CONVEYOR roller sepanjang sel
+    this.rollers = [];
+    const cf = M('#c8323a', {roughness: .5}), rm = M('#b9bfc4', {metalness: .6, roughness: .3});
+    box(W, cf, 8.6, .12, .06, 0, .9, -5.05); box(W, cf, 8.6, .12, .06, 0, .9, -5.95);
+    for (let x = -4.2; x <= 4.2; x += .8){ box(W, M('#8e979c'), .06, .85, .06, x, .43, -5.1); box(W, M('#8e979c'), .06, .85, .06, x, .43, -5.9); }
+    for (let x = -4.25; x <= 4.25; x += .2){ const r = cyl(W, rm, .045, .85, x, .92, -5.5, Math.PI / 2); this.rollers.push(r); }
+    this.boxes = [];
+    for (let i = 0; i < 5; i++){ const b = box(W, M('#c9a46b'), .5, .35, .5, -4 + i * 1.8, 1.14, -5.5); this.boxes.push(b); }
+    // conveyor masuk/keluar (ujung)
+    [-5.6, 5.6].forEach(x => { box(W, cf, 2, .12, .9, x, .9, -5.5); });
+
+    // ROBOT
+    this.robots = [];
+    [[-2.6, -4.3, 0], [3.05, -4.3, 1], [-1.2, -7.4, 2], [2.0, -7.4, 3]].forEach(([x, z, i]) => {
+      const r = makeRobot(); r.position.set(x, 0, z); W.add(r); r.phase = i * 1.7; this.robots.push(r);
+    });
+    this.hitter = this.robots[1];
+    // tanda sumber bunyi
+    const qc = cv(128, 128), qx = qc.getContext('2d'); qx.fillStyle = '#ffb020'; qx.beginPath(); qx.arc(64, 64, 58, 0, 7); qx.fill();
+    qx.fillStyle = '#16202b'; qx.font = 'bold 84px Arial'; qx.textAlign = 'center'; qx.fillText('?', 64, 94);
+    this.marker = new T.Mesh(new T.PlaneGeometry(.35, .35), new T.MeshBasicMaterial({map: tex(qc), transparent: true, depthTest: false}));
+    this.marker.renderOrder = 5; this.marker.position.copy(NOISE).add(new T.Vector3(0, .55, 0)); W.add(this.marker);
+  },
+
+  /* ============ UI ============ */
+  buildUI(){
+    this.pc = cv(1024, 1000); this.pt = tex(this.pc);
+    this.panel = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({map: this.pt, transparent: true}));
+    this.panelEl = document.getElementById('panel'); this.panelEl.setObject3D('mesh', this.panel);
+    this.btns = [document.getElementById('b0'), document.getElementById('b1')];
+    this.btns.forEach((b, i) => {
+      b.addEventListener('click', () => this.onBtn(i));
+      b.addEventListener('mouseenter', () => { this.hover = i; this.draw(); });
+      b.addEventListener('mouseleave', () => { this.hover = -1; this.draw(); });
+    });
+    // balon pikiran operator
+    this.bc = cv(900, 260); this.bt = tex(this.bc);
+    this.bubble = new T.Mesh(new T.PlaneGeometry(.9, .26), new T.MeshBasicMaterial({map: this.bt, transparent: true, depthTest: false}));
+    this.bubble.renderOrder = 997; this.bubble.position.set(0, .22, -.9); this.cam.object3D.add(this.bubble);
+    // overlay darah
+    this.oc = cv(512, 512); this.ot = tex(this.oc);
+    this.overlay = new T.Mesh(new T.PlaneGeometry(1.1, 1.1), new T.MeshBasicMaterial({map: this.ot, transparent: true, depthTest: false}));
+    this.overlay.renderOrder = 998; this.overlay.position.z = -.35; this.cam.object3D.add(this.overlay);
+    // layar gelap
+    this.fadeM = new T.MeshBasicMaterial({color: '#000', transparent: true, opacity: 0, side: T.BackSide, depthTest: false});
+    const f = new T.Mesh(new T.SphereGeometry(.3, 12, 8), this.fadeM); f.renderOrder = 999; this.cam.object3D.add(f);
+  },
+  setPanel(p, H){
+    this.pd = p; H = H || 1000;
+    if (this.pc.height !== H){ this.pc.height = H; this.pt.dispose(); this.pt = tex(this.pc); this.panel.material.map = this.pt; }
+    const wM = 1.15, s = wM / 1024; this.panel.scale.set(wM, wM * H / 1024, 1); this.panelEl.object3D.visible = true;
+    const n = (p.buttons || []).length, bw = n > 1 ? 400 : 440, tot = n * bw + (n - 1) * 40;
+    this.btns.forEach((b, i) => {
+      if (i < n){ b.setAttribute('width', bw * s); b.setAttribute('height', 96 * s);
+        b.setAttribute('position', `${((1024 - tot) / 2 + i * (bw + 40) + bw / 2 - 512) * s} ${(H / 2 - (H - 136 + 48)) * s} .005`);
+        b.classList.add('clickable'); b.object3D.visible = true; }
+      else { b.classList.remove('clickable'); b.object3D.visible = false; }
+    });
+    this.laser(n > 0); this.hover = -1; this.draw(); this.rays();
+  },
+  draw(){ drawPanel(this.pc, this.pd, this.hover); this.pt.needsUpdate = true; },
+  hidePanel(){ this.panelEl.object3D.visible = false; this.btns.forEach(b => b.classList.remove('clickable')); this.laser(false); this.rays(); },
+  rays(){ document.querySelectorAll('[raycaster]').forEach(e => { const r = e.components.raycaster; if (r) r.refreshObjects(); }); },
+  laser(on){ document.querySelectorAll('.ctrl').forEach(c => c.setAttribute('raycaster', 'showLine', on)); },
+  think(t){
+    const x = this.bc.getContext('2d'); x.clearRect(0, 0, 900, 260);
+    x.fillStyle = 'rgba(255,255,255,.95)'; rr(x, 10, 10, 880, 240, 40); x.fill();
+    x.fillStyle = '#16202b'; x.font = 'italic bold 46px Segoe UI, Arial'; x.textAlign = 'center';
+    t.split('\n').forEach((l, i, a) => x.fillText(l, 450, 130 - (a.length - 1) * 30 + i * 60 + 14));
+    this.bt.needsUpdate = true; this.bubble.visible = true;
+  },
+  placePanel(z){ // panel di depan pemain (mengikuti posisi rig)
+    const p = this.rig.object3D.position; this.panelEl.object3D.position.set(p.x, 1.4, p.z + (z || -1.05)); this.panelEl.object3D.rotation.set(-.06, 0, 0);
+  },
+  blood(k, t){
+    const x = this.oc.getContext('2d'), W = 512; x.clearRect(0, 0, W, W);
+    if (k <= 0) { this.ot.needsUpdate = true; return; }
+    const g = x.createRadialGradient(256, 256, 90, 256, 256, 330);
+    g.addColorStop(0, 'rgba(160,0,0,0)'); g.addColorStop(.55, `rgba(150,0,0,${.35 * k})`); g.addColorStop(1, `rgba(90,0,0,${.95 * k})`);
+    x.fillStyle = g; x.fillRect(0, 0, W, W);
+    x.fillStyle = `rgba(120,0,0,${.12 * k})`; x.fillRect(0, 0, W, W);
+    this.drips.forEach(d => {
+      const L = Math.min(d.max, Math.max(0, (t - d.delay)) * d.speed); if (L <= 0) return;
+      x.fillStyle = `rgba(${d.c},0,0,${.92 * k})`;
+      x.beginPath(); x.ellipse(d.x, 0, d.w * 1.6, 18, 0, 0, Math.PI); x.fill();
+      x.fillRect(d.x - d.w / 2, 0, d.w, L);
+      x.beginPath(); x.ellipse(d.x, L, d.w * .8, d.w * 1.1, 0, 0, 7); x.fill();
+    });
+    this.splats.forEach(s => { x.fillStyle = `rgba(${s.c},0,0,${.85 * k})`; x.beginPath(); x.arc(s.x, s.y, s.r, 0, 7); x.fill(); });
+    this.ot.needsUpdate = true;
+  },
+
+  /* ============ ALUR ============ */
+  reset(){
+    this.state = 'intro'; this.t = 0; this.flags = {};
+    this.rig.object3D.position.copy(P_START); this.rig.object3D.rotation.set(0, 0, 0);
+    this.gate.rotation.y = 0; this.marker.visible = false; this.bubble.visible = false;
+    this.fadeM.opacity = 0; this.drips = []; this.splats = []; this.blood(0, 0);
+    this.greenLight.emissiveIntensity = 1.2;
+    this.placePanel();
+    this.setPanel({tag: 'SIMULASI K3 VR  •  MODUL 02', title: 'LOTO – Robot Cell', blocks: [
+      {head: 'SKENARIO', lines: ['Anda operator di area robot cell. Semua equipment beroperasi: conveyor, robot arm, dan lainnya.', 'Tiba-tiba terdengar bunyi aneh dari dalam fence.']},
+      {head: 'KONTROL', bullet: true, lines: ['VR: arahkan laser ke tombol, tekan TRIGGER.', 'Laptop: klik tombol, drag mouse untuk melihat.']},
+      {head: 'PERHATIAN', color: '#ff5a4f', bullet: true, lines: ['Berisi adegan kecelakaan dengan efek darah. Lepas headset jika tidak nyaman.']}
+    ], buttons: [{label: 'MULAI'}, {label: 'HOME', alt: true}]}, 1000);
+  },
+  onBtn(i){
+    SND.init(); SND.click();
+    if (this.state === 'intro'){
+      if (i === 1) return this.home();
+      this.hidePanel(); SND.factory(); this.state = 'listen'; this.t = 0;
+    } else if (this.state === 'decide'){
+      this.hidePanel(); this.bubble.visible = false; this.state = 'walk'; this.t = 0; this.from = this.rig.object3D.position.clone();
+    } else if (this.state === 'eval'){
+      if (i === 0) this.reset(); else this.home();
+    }
+  },
+  home(){ location.href = 'index.html'; },
+  aim(target, k, pitch){        // desktop: arahkan pandangan
+    if (this.el.is('vr-mode')) return;
+    const lc = this.cam.components['look-controls']; if (!lc || !lc.yawObject) return;
+    const p = new T.Vector3(); this.cam.object3D.getWorldPosition(p);
+    const d = target.clone().sub(p), yaw = Math.atan2(-d.x, -d.z), pit = pitch !== undefined ? pitch : Math.atan2(d.y, Math.hypot(d.x, d.z));
+    lc.yawObject.rotation.y = angLerp(lc.yawObject.rotation.y, yaw, k); lc.pitchObject.rotation.x += (pit - lc.pitchObject.rotation.x) * k;
+  },
+
+  tick(time, dms){
+    const dt = Math.min(dms || 16, 50) / 1000, ts = time / 1000; this.t += dt;
+    const running = this.state !== 'eval';
+    // conveyor & kardus
+    if (running){
+      this.rollers.forEach(r => { r.rotation.y += dt * 6; });
+      this.boxes.forEach(b => { b.position.x += dt * .5; if (b.position.x > 4.3) b.position.x = -4.3; });
+    }
+    // robot bergerak (siklus pick & place)
+    this.robots.forEach(r => {
+      if (r === this.hitter && (this.state === 'hit' || this.state === 'fall' || this.state === 'blood')) return;
+      if (!running) return;
+      const s = ts * 1.1 + r.phase;
+      r.j[0].rotation.y = (r.position.z > -6 ? Math.PI : 0) + Math.sin(s) * .9;
+      r.j[1].rotation.x = .35 + .35 * Math.sin(s * 2);
+      r.j[2].rotation.x = .9 + .4 * Math.sin(s * 2 + 1);
+      r.j[3].rotation.y = s * 2;
+    });
+    // bunyi aneh berkala
+    if (['listen', 'decide', 'walk', 'gate', 'enter', 'inspect'].includes(this.state)){
+      this.clk = (this.clk || 0) - dt; if (this.clk <= 0){ SND.clank(); this.clk = 1.6 + Math.random(); }
+      this.marker.visible = true; this.marker.scale.setScalar(1 + .15 * Math.sin(ts * 8));
+      const cp = new T.Vector3(); this.cam.object3D.getWorldPosition(cp);
+      this.marker.lookAt(cp);
+    }
+    const R = this.rig.object3D;
+
+    if (this.state === 'listen'){
+      this.aim(NOISE, .04);
+      if (this.t > 1.2 && !this.flags.th){ this.flags.th = 1; this.think('"Bunyi apa itu?\nSepertinya dari conveyor dekat robot..."'); }
+      if (this.t > 4.5){
+        this.state = 'decide'; this.t = 0;
+        this.bubble.visible = false;
+        this.placePanel(-1.0);
+        this.setPanel({tag: 'KEPUTUSAN OPERATOR', title: 'Periksa sumber bunyi?', accent: '#ff7a1a', blocks: [
+          {lines: ['Robot dan conveyor masih beroperasi. Interlock pintu fence dalam kondisi di-bypass.', 'Operator berinisiatif masuk langsung untuk memeriksa, tanpa mematikan dan mengunci energi (tanpa LOTO).']}
+        ], buttons: [{label: 'MASUK & PERIKSA'}]}, 640);
+      }
+    }
+    if (this.state === 'walk'){
+      const k = eio(cl(this.t / 2.4)); R.position.lerpVectors(this.from, P_GATE, k);
+      this.aim(new T.Vector3(1.55, 1.2, -2.6), .08);
+      if (k >= 1){ this.state = 'gate'; this.t = 0; SND.tone(500, .1, .12, 'square'); }
+    }
+    if (this.state === 'gate'){
+      this.gate.rotation.y = -eio(cl(this.t / 1.0)) * 1.7;
+      if (this.t > 1.1){ this.state = 'enter'; this.t = 0; }
+    }
+    if (this.state === 'enter'){
+      const k = eio(cl(this.t / 2.2)); R.position.lerpVectors(P_GATE, P_IN, k);
+      this.aim(NOISE, .06);
+      if (k >= 1){ this.state = 'inspect'; this.t = 0; this.think('"Hmm... roller ini yang bunyi?"'); }
+    }
+    if (this.state === 'inspect'){
+      this.aim(NOISE, .06, -.55);
+      if (this.t > 2.6){        // robot tiba-tiba berayun ke arah operator
+        this.state = 'hit'; this.t = 0; this.bubble.visible = false; SND.servo();
+        const hb = this.hitter, d = R.position.clone().sub(hb.position);
+        this.hitFrom = hb.j[0].rotation.y; this.hitTo = Math.atan2(d.x, d.z); this.j2From = hb.j[1].rotation.x; this.j3From = hb.j[2].rotation.x;
+      }
+    }
+    if (this.state === 'hit'){
+      const hb = this.hitter, k = cl(this.t / .55), e = k * k;
+      hb.j[0].rotation.y = angLerp(this.hitFrom, this.hitTo, e);
+      hb.j[1].rotation.x = this.j2From + (1.25 - this.j2From) * e;
+      hb.j[2].rotation.x = this.j3From + (.15 - this.j3From) * e;
+      if (!this.el.is('vr-mode')) this.aim(hb.position.clone().add(new T.Vector3(0, 1.5, 0)), .25);
+      if (k >= 1){
+        this.state = 'fall'; this.t = 0; SND.hit();
+        this.fallDir = R.position.clone().sub(hb.position).setY(0).normalize();
+        this.fallFrom = R.position.clone();
+        this.drips = Array.from({length: 14}, () => ({x: 20 + Math.random() * 472, w: 6 + Math.random() * 14, speed: 90 + Math.random() * 160, max: 120 + Math.random() * 380, delay: Math.random() * 1.2, c: 110 + Math.random() * 60 | 0}));
+        this.splats = Array.from({length: 22}, () => { const a = Math.random() * 7, r = 170 + Math.random() * 90; return {x: 256 + Math.cos(a) * r, y: 256 + Math.sin(a) * r, r: 4 + Math.random() * 16, c: 100 + Math.random() * 70 | 0}; });
+      }
+    }
+    if (this.state === 'fall'){
+      const k = cl(this.t / 1.0), e = 1 - (1 - k) * (1 - k);
+      R.position.copy(this.fallFrom).addScaledVector(this.fallDir, .7 * e); R.position.y = -1.25 * e;
+      R.rotation.z = -1.25 * e * Math.sign(this.fallDir.x || 1); R.rotation.x = .25 * e;
+      const shake = (1 - k) * .03; R.position.x += (Math.random() - .5) * shake; R.position.y += (Math.random() - .5) * shake;
+      this.blood(Math.min(1, k * 1.6), this.t);
+      if (k >= 1){ this.state = 'blood'; this.t = 0; this.bt0 = 1; SND.beat(); this.greenLight.emissiveIntensity = .05; }
+    }
+    if (this.state === 'blood'){
+      this.blood(1, this.t + 1);
+      if (!this.flags.b2 && this.t > 1.4){ this.flags.b2 = 1; SND.beat(); }
+      if (this.t > 3.2) this.fadeM.opacity = cl((this.t - 3.2) / .8);
+      if (this.t > 4.1){
+        this.state = 'eval'; this.t = 0; SND.stopAll();
+        R.rotation.set(0, 0, 0); R.position.copy(P_START);
+        this.gate.rotation.y = 0; this.marker.visible = false; this.blood(0, 0);
+        const lc = this.cam.components['look-controls']; if (lc && lc.yawObject && !this.el.is('vr-mode')){ lc.yawObject.rotation.y = 0; lc.pitchObject.rotation.x = 0; }
+        this.placePanel();
+        this.setPanel({tag: 'HASIL SIMULASI', title: 'INSIDEN: Tertabrak Robot Arm', accent: '#e0342b', blocks: [
+          {head: 'PENYEBAB', color: '#ff6a5f', bullet: true, lines: [
+            'Masuk area robot saat equipment masih beroperasi.',
+            'Tidak melakukan LOTO: energi tidak dimatikan & dikunci.',
+            'Interlock pintu di-bypass sehingga robot tidak berhenti.']},
+          {head: 'SEHARUSNYA (LANGKAH LOTO)', color: '#3ccf7a', bullet: true, lines: [
+            'Laporkan bunyi aneh ke supervisor / maintenance.',
+            'Stop mesin, matikan MAIN POWER, lalu pasang gembok & tag pribadi.',
+            'Lepaskan energi sisa, lakukan try-out (coba start) untuk memastikan.',
+            'Baru masuk fence setelah aman. Jangan pernah bypass interlock.']}
+        ], buttons: [{label: 'ULANGI'}, {label: 'HOME', alt: true}]}, 1080);
+      }
+    }
+    if (this.state === 'eval' && this.fadeM.opacity > 0) this.fadeM.opacity = Math.max(0, this.fadeM.opacity - dt * 1.2);
+  }
+});
+</script>
+</head>
+<body>
+<div id="err"></div>
+<a id="home" href="index.html">← Home</a>
+<a-scene loto
+  renderer="antialias: true; colorManagement: true; foveationLevel: 1"
+  background="color: #6f777b" fog="type: linear; color: #7b8387; near: 12; far: 32"
+  cursor="rayOrigin: mouse" raycaster="objects: .clickable; far: 20"
+  webxr="optionalFeatures: local-floor"
+  loading-screen="dotsColor: #f2b705; backgroundColor: #0e1b2a">
+  <a-entity light="type: hemisphere; color: #ffffff; groundColor: #5a6266; intensity: 0.95"></a-entity>
+  <a-entity light="type: directional; intensity: 0.6" position="-3 9 5"></a-entity>
+  <a-entity light="type: ambient; intensity: 0.25"></a-entity>
+  <a-entity id="rig" position="0 0 1.6">
+    <a-entity id="cam" camera="near: 0.03" look-controls="pointerLockEnabled: false" wasd-controls="enabled: false" position="0 1.65 0"></a-entity>
+    <a-entity class="ctrl" laser-controls="hand: right" raycaster="objects: .clickable; far: 20; lineColor: #f2b705"></a-entity>
+    <a-entity class="ctrl" laser-controls="hand: left"  raycaster="objects: .clickable; far: 20; lineColor: #f2b705"></a-entity>
+  </a-entity>
+  <a-entity id="panel">
+    <a-plane id="b0" material="transparent: true; opacity: 0.001; depthWrite: false"></a-plane>
+    <a-plane id="b1" material="transparent: true; opacity: 0.001; depthWrite: false"></a-plane>
+  </a-entity>
+</a-scene>
+</body>
+</html>
