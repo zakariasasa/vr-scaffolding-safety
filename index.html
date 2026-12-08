@@ -49,6 +49,10 @@ window.ASET = {
   scaffolding: { file: 'models/scaffolding.glb', tinggi: 6.95, lantaiKerja: 5.95, rotasiY: 0, banner: true },
   pekerja:     { file: 'models/pekerja.glb',     tinggi: 1.75, rotasiY: 0, animasi: '' },
   cone:        { file: 'models/cone.glb',        tinggi: 0.7,  rotasiY: 0 },
+  // Lengan + sarung tangan first person (export dari Blender sebagai .glb, WAJIB ikut Armature)
+  // panjangLengan: panjang bahu s/d pergelangan (meter), model otomatis diskalakan
+  // arahTekuk    : 1 atau -1 (ubah ke -1 jika jari menekuk ke arah yang salah)
+  tangan:      { file: 'models/tangan.glb',      panjangLengan: 0.58, arahTekuk: 1 },
   banner:      { file: 'banner.png' },
   lantai:      { file: 'lantai.png',             ulang: [4, 3] },
   dinding:     { file: 'textures/dinding.jpg',   ulang: [30, 1] }
@@ -64,6 +68,10 @@ const DEFAULT_ASET = {
   scaffolding: { file: 'models/scaffolding.glb', tinggi: 6.95, lantaiKerja: 5.95, rotasiY: 0, banner: true },
   pekerja:     { file: 'models/pekerja.glb',     tinggi: 1.75, rotasiY: 0, animasi: '' },
   cone:        { file: 'models/cone.glb',        tinggi: 0.7,  rotasiY: 0 },
+  // Lengan + sarung tangan first person (export dari Blender sebagai .glb, WAJIB ikut Armature)
+  // panjangLengan: panjang bahu s/d pergelangan (meter), model otomatis diskalakan
+  // arahTekuk    : 1 atau -1 (ubah ke -1 jika jari menekuk ke arah yang salah)
+  tangan:      { file: 'models/tangan.glb',      panjangLengan: 0.58, arahTekuk: 1 },
   banner:      { file: 'banner.png' },
   lantai:      { file: 'lantai.png',             ulang: [4, 3] },
   dinding:     { file: 'textures/dinding.jpg',   ulang: [30, 1] }
@@ -597,31 +605,37 @@ AFRAME.registerComponent('sim', {
       g.scene.traverse(o => { o.frustumCulled = false; });
       holder.clear(); holder.add(g.scene); holder.arms = null;
       if (holder === this.watcher) holder.add(this.bubble2);
-      if (g.animations && g.animations.length) this.playAnim(g, g.scene, A.pekerja);
-      else holder.rig = makeRig(g.scene);
+      holder.rig = makeRig(g.scene);
+      if (!holder.rig || A.pekerja.animasi) this.playAnim(g, g.scene, A.pekerja);
     }, () => { holder.children.forEach(c => { if (c !== this.bubble2) c.visible = true; }); });
     loadWorker(this.topWorker, 'pekerja.glb');
     loadWorker(this.watcher, 'pekerja.glb (lantai)');
-    // badan & tangan first person
-    this.loadGLB(A.pekerja, 'pekerja.glb (tangan Anda)', g => {
+    // lengan & sarung tangan first person (models/tangan.glb)
+    this.loadGLB(A.tangan, 'tangan.glb', g => {
       const root = new T.Group(); this.el.object3D.add(root);
-      this.fit(g.scene, Object.assign({}, A.pekerja, {rotasiY: A.pekerja.rotasiY || 0}), true);
-      root.add(g.scene); root.updateMatrixWorld(true);
+      root.add(g.scene); g.scene.updateMatrixWorld(true);
       g.scene.traverse(o => { o.frustumCulled = false; });
       const rig = setupFPRig(g.scene);
-      if (!rig){ root.parent.remove(root); this.fpMode = 'code'; console.log('[ASET] pekerja.glb tidak punya tulang lengan, pakai tangan cadangan'); return; }
-      if (rig.head) rig.head.scale.setScalar(.001);         // sembunyikan kepala sendiri
-      // potong (clip) kepala & leher agar kamera tidak berada di dalam kepala model
-      this.fpClip = new T.Plane(new T.Vector3(0, -1, 0), 0);
-      this.el.renderer.localClippingEnabled = true;
-      g.scene.traverse(o => {
-        if (!o.isMesh) return;
-        const fix = m => { m = m.clone(); m.clippingPlanes = [this.fpClip]; return m; };
-        o.material = Array.isArray(o.material) ? o.material.map(fix) : fix(o.material);
-      });
-      console.log('[ASET] tangan Anda: tulang jari terdeteksi kiri=' + rig.sides[-1].fingers.length + ', kanan=' + rig.sides[1].fingers.length);
-      this.fp = {root: root, rig: rig};
+      if (!rig){
+        root.parent.remove(root); this.fpMode = 'code';
+        window.showErr('tangan.glb tidak punya tulang (Armature)',
+          'Lengan tidak bisa digerakkan / menggenggam. Di Blender: pilih mesh lengan + Armature, lalu Export glTF dengan opsi "Include: Selected Objects" dan "Skinning" aktif.');
+        return;
+      }
+      // skala otomatis berdasarkan panjang lengan
+      const len = (rig.sides[-1].L1 + rig.sides[-1].L2 + rig.sides[1].L1 + rig.sides[1].L2) / 2;
+      const sc = (A.tangan.panjangLengan || .58) / Math.max(len, 1e-6);
+      g.scene.scale.multiplyScalar(sc); g.scene.updateMatrixWorld(true);
+      const r2 = setupFPRig(g.scene);
+      // titik tengah bahu -> dipakai sebagai jangkar ke kamera
+      const sL = r2.sides[-1].A.getWorldPosition(new T.Vector3()), sR = r2.sides[1].A.getWorldPosition(new T.Vector3());
+      r2.shoulderMid = sL.clone().add(sR).multiplyScalar(.5);
+      r2.bend = A.tangan.arahTekuk === -1 ? -1 : 1;
+      // pastikan sisi kiri/kanan benar (kiri harus di -X)
+      if (sL.x > sR.x){ const t = r2.sides[-1]; r2.sides[-1] = r2.sides[1]; r2.sides[1] = t; }
+      this.fp = {root: root, rig: r2};
       this.fpMode = 'glb';
+      console.log('[ASET] tangan.glb: skala ' + sc.toFixed(3) + ', tulang jari kiri=' + r2.sides[-1].fingers.length + ', kanan=' + r2.sides[1].fingers.length);
     }, () => { this.fpMode = 'code'; });
     this.loadGLB(A.cone, 'cone.glb', g => {
       this.fit(g.scene, A.cone, true);
@@ -879,8 +893,8 @@ AFRAME.registerComponent('sim', {
       const grab = this.state === 'push' && (inVR ? (h.ctrl._hold || this.keyHold || this.btnHold) : true);
       h.snap += ((grab ? 1 : 0) - h.snap) * (1 - Math.exp(-dt * 9));
       if (h.snap > .001){
-        _bp.set(h.side * .3, BAR_Y + .045, SC_D / 2 + .02); this.body.localToWorld(_bp);
-        this.body.getWorldQuaternion(_bq); _bq.multiply(_qe.setFromEuler(_e.set(-1.05, 0, -h.side * .15)));
+        _bp.set(h.side * .3, BAR_Y + .05, SC_D / 2 + .02); this.body.localToWorld(_bp);
+        this.body.getWorldQuaternion(_bq); _bq.multiply(_qe.setFromEuler(_e.set(-.3, h.side * .25, 0)));
         out.pos.lerp(_bp, h.snap); out.quat.slerp(_bq, h.snap);
         const g = clamp01(h.snap * 1.4);
         out.c += (.95 - out.c) * g; out.i += (.92 - out.i) * g; out.t += (.8 - out.t) * g;
@@ -892,43 +906,37 @@ AFRAME.registerComponent('sim', {
       h.init = true;
     });
     const hidden = this.fadeMat.opacity > .9;
-    if (this.fpMode === 'glb') this.poseFPBody(hidden, inVR);
+    if (this.fpMode === 'glb') this.poseFPArms(hidden, inVR);
     else this.hands.forEach(h => {
       h.fb.visible = h.on && !hidden;
       h.fb.position.copy(h.pos); h.fb.quaternion.copy(h.quat); h.fb.userData.set(h.curl);
     });
   },
-  poseFPBody(hidden, inVR){
+  poseFPArms(hidden, inVR){
     const fp = this.fp, R = fp.rig;
     fp.root.visible = !hidden;
     if (hidden) return;
     _e.setFromQuaternion(_cq, 'YXZ'); const yaw = _e.y;
     const fwd = new T.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), right = new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-    fp.root.rotation.set(0, yaw + Math.PI, 0);
-    fp.root.position.set(_cp.x, _cp.y - R.eyeH, _cp.z).addScaledVector(fwd, -.04);
-    this.fpClip.constant = _cp.y - .14;      // potong semua bagian di atas leher (kepala, mata, gigi)
+    // bahu: 20 cm di bawah mata, 6 cm di belakang
+    const sh = _cp.clone().add(new T.Vector3(0, -.2, 0)).addScaledVector(fwd, -.06);
+    fp.root.rotation.set(0, yaw, 0);
+    fp.root.position.copy(sh).sub(R.shoulderMid.clone().applyAxisAngle(new T.Vector3(0, 1, 0), yaw));
     R.bones.forEach((b, i) => b.quaternion.copy(R.rest[i]));
     fp.root.updateMatrixWorld(true);
-    // condong ke depan jika tangan tidak sampai ke pegangan
-    let lean = 0;
-    this.hands.forEach(h => {
-      if (!h.on || h.snap < .3) return;
-      const S = R.sides[h.side], sp = S.A.getWorldPosition(new T.Vector3());
-      lean = Math.max(lean, h.pos.distanceTo(sp) - (S.L1 + S.L2) * .97);
-    });
-    if (lean > 0){ fp.root.position.addScaledVector(fwd, Math.min(lean, .16)); fp.root.updateMatrixWorld(true); }
     this.hands.forEach(h => {
       const S = R.sides[h.side];
-      let target = h.pos, q = h.quat;
-      if (!h.on){   // VR tanpa controller: lengan turun santai
+      let q = h.quat, palmC = h.pos;
+      if (!h.on){   // VR tanpa controller: lengan turun
         const sp = S.A.getWorldPosition(new T.Vector3());
-        target = sp.clone().add(new T.Vector3(0, -(S.L1 + S.L2) * .95, 0)).addScaledVector(fwd, .08);
-        q = _qe.setFromUnitVectors(new T.Vector3(0, 0, -1), new T.Vector3(0, -1, 0)).clone();
+        palmC = sp.add(new T.Vector3(0, -(S.L1 + S.L2) * .9, 0)).addScaledVector(fwd, .1);
+        q = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 0, -1), new T.Vector3(0, -1, 0));
       }
       const fingerDir = new T.Vector3(0, 0, -1).applyQuaternion(q);
       const palm = new T.Vector3(0, -1, 0).applyQuaternion(q);
-      const pole = new T.Vector3(0, -1, 0).addScaledVector(right, h.side * .7).addScaledVector(fwd, -.3);
-      solveArm(S, target, pole, fingerDir, palm, h.curl, h.thumb, h.index);
+      const wrist = palmC.clone().addScaledVector(fingerDir, -.075);     // target IK = pergelangan
+      const pole = new T.Vector3(0, -1, 0).addScaledVector(right, h.side * .8).addScaledVector(fwd, -.2);
+      solveArm(S, wrist, pole, fingerDir, palm, h.curl * R.bend, h.thumb * R.bend, h.index * R.bend);
     });
   },
 
