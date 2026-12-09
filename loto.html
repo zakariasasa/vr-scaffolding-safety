@@ -78,7 +78,8 @@ window.ASET = {
   //   sumbu  : sumbu putar tiap sendi. Lengan menjulur di sumbu X Blender -> ['y', 'z', 'z', 'z']
   //            (pergelangan berputar seperti obeng? ganti sumbu ke-4 menjadi 'x')
   //   balik  : 1 atau -1 (ubah ke -1 jika lengan menekuk ke arah yang salah)
-  robot:    { file: 'models/robot.glb', tinggi: 2.4, depan: 90,
+  // file: ''  = pakai robot bawaan yang ringan (desain gaya ABB, tanpa download)
+  robot:    { file: '', tinggi: 2.4, depan: 90,
               sendi: ['J1', 'J2', 'J3', 'J4'], sumbu: ['y', 'z', 'z', 'z'], balik: 1 },
 
   // TANGAN operator (lengan diambil dari pekerja.glb, sama seperti modul scaffolding)
@@ -199,21 +200,79 @@ const SND = {
 
 /* ---------------- ROBOT ---------------- */
 function makeBuiltinRobot(){
-  const Y = M('#f2b705', {roughness: .35, metalness: .25}), D = M('#3a3f45', {roughness: .5}), G = M('#7d858c', {roughness: .3, metalness: .7});
+  /* Robot industri gaya ABB (low-poly, ringan): pedestal, base abu, badan oranye,
+     lengan bawah, motor abu besar, lengan atas, pergelangan, gripper plat. */
+  const OR = M('#d98a1c', {roughness: .38, metalness: .25}), OR2 = M('#b8731a', {roughness: .45, metalness: .25}),
+        GR = M('#aab3b8', {roughness: .45, metalness: .35}), DK = M('#3a3f45', {roughness: .55, metalness: .3}),
+        PD = M('#b08a6c', {roughness: .7, metalness: .1}), ST = M('#8e979c', {roughness: .35, metalness: .7}),
+        BK = M('#1d2023', {roughness: .6});
   const r = new T.Group();
-  box(r, D, .9, .12, .9, 0, .06, 0);
-  cyl(r, Y, .34, .32, 0, .28, 0);
-  const j1 = new T.Group(); j1.position.y = .44; r.add(j1);
-  cyl(j1, Y, .32, .22, 0, .11, 0); box(j1, Y, .5, .5, .45, 0, .45, -.05);
-  const j2 = new T.Group(); j2.position.set(0, .62, 0); j1.add(j2);
-  cyl(j2, D, .17, .62, 0, 0, 0, 0, Math.PI / 2); box(j2, Y, .26, 1.05, .3, .22, .5, 0); box(j2, D, .1, .5, .1, -.2, .4, -.12);
-  const j3 = new T.Group(); j3.position.set(.22, 1.02, 0); j2.add(j3);
-  cyl(j3, Y, .16, .44, 0, 0, 0, 0, Math.PI / 2); box(j3, Y, .22, .3, .34, 0, .1, -.08); box(j3, Y, .18, .85, .18, 0, .55, 0);
-  const j4 = new T.Group(); j4.position.set(0, 1.0, 0); j3.add(j4);
-  cyl(j4, D, .1, .18, 0, 0, 0); box(j4, D, .34, .12, .34, 0, .12, 0);
-  box(j4, G, .05, .22, .1, -.12, .28, 0); box(j4, G, .05, .22, .1, .12, .28, 0);
-  return {root: r, pose(th, o1, o2, o3){ j1.rotation.y = th; j2.rotation.x = .35 + o1; j3.rotation.x = .9 + o2; j4.rotation.y = o3; }};
+  const seg = (g, m, rTop, rBot, h, x, y, z, rx, rz, n) => { const c = new T.Mesh(new T.CylinderGeometry(rTop, rBot, h, n || 20), m); c.position.set(x, y, z); c.rotation.set(rx || 0, 0, rz || 0); c.castShadow = c.receiveShadow = true; g.add(c); return c; };
+  const bevel = (g, m, w, h, d, x, y, z, rad) => { const sh = new T.Shape(), a = w / 2 - rad, b = h / 2 - rad;
+    sh.moveTo(-a, -h / 2); sh.lineTo(a, -h / 2); sh.quadraticCurveTo(w / 2, -h / 2, w / 2, -b); sh.lineTo(w / 2, b); sh.quadraticCurveTo(w / 2, h / 2, a, h / 2);
+    sh.lineTo(-a, h / 2); sh.quadraticCurveTo(-w / 2, h / 2, -w / 2, b); sh.lineTo(-w / 2, -b); sh.quadraticCurveTo(-w / 2, -h / 2, -a, -h / 2);
+    const geo = new T.ExtrudeGeometry(sh, {depth: d, bevelEnabled: true, bevelThickness: rad * .5, bevelSize: rad * .5, bevelSegments: 2, steps: 1});
+    geo.translate(0, 0, -d / 2); const mm = new T.Mesh(geo, m); mm.position.set(x, y, z); mm.castShadow = mm.receiveShadow = true; g.add(mm); return mm; };
+
+  // ---- pedestal (krem/coklat) + plat dasar + rusuk ----
+  box(r, PD, .62, .03, .62, 0, .015, 0);
+  [[-.27, -.27], [.27, -.27], [-.27, .27], [.27, .27], [0, -.29], [0, .29]].forEach(p => seg(r, ST, .012, .012, .02, p[0], .04, p[1]));
+  bevel(r, PD, .38, .74, .38, 0, .4, 0, .02);
+  box(r, BK, .004, .7, .39, 0, .4, 0);                                   // celah tengah pedestal
+  [-1, 1].forEach(s => { const g = new T.Shape(); g.moveTo(0, 0); g.lineTo(.12, 0); g.lineTo(0, .22); g.closePath();
+    const geo = new T.ExtrudeGeometry(g, {depth: .02, bevelEnabled: false}); [[0, 1], [Math.PI, -1]].forEach(([ry, k]) => {
+      const m = new T.Mesh(geo, PD); m.position.set(s * .19 * k, .03, -.01 * k); m.rotation.y = ry + (s < 0 ? Math.PI : 0); m.scale.x = 1; r.add(m); }); });
+  box(r, PD, .42, .03, .42, 0, .785, 0);                                 // plat atas pedestal
+
+  // ---- base robot (abu) ----
+  seg(r, GR, .24, .27, .13, 0, .865, 0, 0, 0, 24);
+  box(r, GR, .2, .1, .12, -.2, .86, .06);                                // kotak motor kecil di base
+  box(r, DK, .12, .06, .08, .2, .86, -.1);
+
+  // J1: putar dasar
+  const j1 = new T.Group(); j1.position.y = .93; r.add(j1);
+  seg(j1, OR, .22, .24, .12, 0, .06, 0, 0, 0, 24);
+  box(j1, OR2, .02, .08, .5, 0, .06, 0).scale.set(.46, .08, .5);
+  bevel(j1, OR, .34, .34, .26, -.04, .3, 0, .06);                          // rumah bahu
+  seg(j1, OR, .19, .19, .34, -.04, .38, 0, Math.PI / 2, 0, 28);           // tutup bahu bulat
+  seg(j1, OR2, .14, .14, .36, -.04, .38, 0, Math.PI / 2, 0, 28);
+  bevel(j1, GR, .16, .2, .16, .18, .3, .14, .03);                         // motor samping abu
+  seg(j1, OR, .045, .045, .12, .14, .1, 0);                               // counterbalance
+
+  // J2: bahu (lengan bawah)
+  const j2 = new T.Group(); j2.position.set(-.04, .38, 0); j1.add(j2);
+  const la = new T.Group(); la.rotation.z = .55; j2.add(la);
+  bevel(la, OR, .2, .9, .2, 0, .45, 0, .07);
+  [-1, 1].forEach(s => { const sl = new T.Mesh(new T.CapsuleGeometry ? new T.CapsuleGeometry(.03, .3, 4, 10) : new T.CylinderGeometry(.03, .03, .36, 10), OR2); sl.position.set(0, .5, s * .101); sl.rotation.x = Math.PI / 2; sl.scale.set(1, 1, .3); la.add(sl); });
+
+  // J3: siku (di ujung lengan bawah)
+  const j3 = new T.Group(); j3.position.set(-Math.sin(.55) * .9, Math.cos(.55) * .9, 0); j2.add(j3);
+  seg(j3, OR, .12, .12, .26, 0, 0, 0, Math.PI / 2, 0, 24);
+  bevel(j3, GR, .42, .36, .34, .16, .06, 0, .08);                         // motor/rumah abu besar
+  box(j3, M('#cfd5d8', {roughness: .4}), .16, .02, .345, .16, .2, 0);
+  // lengan atas (menjulur ke -X)
+  seg(j3, OR, .085, .1, .62, -.36, .04, 0, 0, Math.PI / 2, 20);
+  seg(j3, OR2, .1, .1, .1, -.08, .04, 0, 0, Math.PI / 2, 20);
+  bevel(j3, OR, .2, .16, .18, -.72, .04, 0, .06);                         // kepala pergelangan
+
+  // J4: pergelangan + gripper
+  const j4 = new T.Group(); j4.position.set(-.8, .04, 0); j3.add(j4);
+  seg(j4, OR, .06, .06, .1, -.04, 0, 0, 0, Math.PI / 2, 18);
+  seg(j4, ST, .045, .045, .04, -.11, 0, 0, 0, Math.PI / 2, 18);
+  seg(j4, ST, .016, .016, .3, -.27, 0, 0, 0, Math.PI / 2, 10);             // batang gripper
+  const plate = new T.Group(); plate.position.set(-.46, -.02, 0); j4.add(plate);
+  box(plate, GR, .34, .02, .26, 0, 0, 0);                                  // plat gripper
+  [[-.1, -.07], [.1, -.07], [-.1, .07], [.1, .07], [0, 0]].forEach(p => seg(plate, BK, .028, .028, .022, p[0], .002, p[1], 0, 0, 14));
+  [[-.15, -.11], [.15, -.11], [-.15, .11], [.15, .11]].forEach(p => seg(plate, ST, .008, .008, .06, p[0], -.035, p[1], 0, 0, 8));
+
+  return {root: r, pose(th, o1, o2, o3){
+    j1.rotation.y = th + Math.PI / 2;                    // lengan menghadap arah th
+    j2.rotation.z = -.15 + o1 * .8;                      // bahu
+    j3.rotation.z = -.2 + o2 * .9;                       // siku
+    j4.rotation.x = (o3 || 0) * .8;                      // pergelangan
+  }};
 }
+
 function findJoint(root, wanted, auto){
   if (wanted) return findNode(root, wanted);
   let hit = null;
