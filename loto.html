@@ -10,7 +10,7 @@
        background:#b3261e;color:#fff;padding:12px 16px;border-radius:10px;font-size:13px;line-height:1.5}
   #home{position:fixed;left:14px;bottom:14px;z-index:40;background:rgba(13,26,40,.85);color:#fff;text-decoration:none;
         font-size:13px;padding:9px 14px;border-radius:10px;border:1px solid #2c4058}
-  #aset{position:fixed;left:14px;top:14px;z-index:40;display:flex;flex-wrap:wrap;gap:5px;max-width:520px}
+  #aset{position:fixed;left:14px;top:14px;z-index:40;display:flex;flex-wrap:wrap;gap:5px;max-width:460px}
   #aset span{font-size:11px;padding:4px 8px;border-radius:10px;background:rgba(13,26,40,.85);color:#9fb2c6}
   #aset span.ok{background:#1f6b43;color:#d8ffe8}
 </style>
@@ -25,55 +25,50 @@ window.addEventListener('error', function(e){ if (e.message) window.showErr('Ter
 <script>
 /* =====================================================================
    ===  PENGATURAN ASET MODUL LOTO  (UBAH DI SINI SAJA)  ===
+   - Jika file tidak ada -> otomatis memakai objek bawaan.
+   - Satuan meter. rotasiY dalam derajat.
    ===================================================================== */
 window.ASET = {
   lantai:   { file: 'lantai.png',            ulang: [4, 4] },
   dinding:  { file: 'textures/dinding.jpg',  ulang: [40, 1] },
 
   // FENCE robot cell
-  //   gayaKeren : false = pakai material dari Blender Bapak
-  //   panelLOTO : nama objek lemari panel di Blender
-  //   sisiOperator : sisi fence tempat operator berdiri & masuk lewat Pintu_1
-  //                  'otomatis' = dideteksi dari posisi Pintu_1 terhadap tengah fence
-  //                  'depan'    = sisi +Z di Blender (arah -Y view depan Blender)
-  //                  'belakang' = sisi -Z,  'kiri' = sisi -X,  'kanan' = sisi +X
-  //                  'balik'    = kebalikan hasil otomatis
-  //                  'panel'    = sisi tempat Panel_LOTO berada (disarankan)
+  //   skala  : 1 jika model Blender dalam meter (0.001 jika mm)
+  //   pintu  : nama objek daun pintu di Blender (origin harus di ENGSEL)
+  //   sudutBuka : sudut pintu terbuka (derajat). Arah buka dipilih otomatis (keluar).
+  //              Isi angka negatif (mis. -100) jika pintu membuka ke arah yang salah.
+  //   lampuHijau / panelLOTO : nama objek opsional di Blender ('' jika tidak ada)
   fence:    { file: 'models/fence.glb', skala: 1, posisi: [0, 0, -6.0], rotasiY: 0,
-              pintu: 'Pintu_1', bukaKe: 'dalam', sudutBuka: 100, gayaKeren: false,
-              sisiOperator: 'panel',
-              lampuHijau: 'Lampu_Hijau', panelLOTO: 'Panel_LOTO' },
+              pintu: 'Pintu_1', sudutBuka: 100, lampuHijau: 'Lampu_Hijau', panelLOTO: 'Panel_LOTO' },
 
+  // CONVEYOR (0 pada panjang = pakai skala)
   conveyor: { file: 'models/conveyor.glb', panjang: 0, skala: 1, posisi: [0, 0, -5.5], rotasiY: 0 },
 
+  // ROBOT ARM (satu robot, dipakai untuk 4 robot)
+  //   sendi  : nama objek sendi [putar dasar, bahu, siku]; '' = dicari otomatis (J1/J2/J3 ...)
   robot:    { file: 'models/robot.glb', tinggi: 2.2, depan: 0,
-              sendi: ['', '', ''], sumbu: ['y', 'x', 'x'], balik: 1 },
-
-  // TANGAN operator (lengan diambil dari pekerja.glb, sama seperti modul scaffolding)
-  pekerja:  { file: 'models/pekerja.glb', tinggi: 1.75 },
-
-  // SUASANA: kecerahan 0.4 (gelap) - 1.0 (terang). bayangan false jika Quest berat
-  kecerahan: 0.62,
-  bayangan: true
+              sendi: ['', '', ''], sumbu: ['y', 'x', 'x'], balik: 1 }
 };
-window.TANGAN = { arahTekuk: 1, turunBahu: 0.22 };
-window.POSISI = { robot: [[-2.6, -4.3], [3.05, -4.3], [-1.2, -7.4], [2.0, -7.4]] };
+
+/* Posisi robot (x, z). Robot yang paling dekat ke titik pemeriksaan otomatis menjadi penabrak
+   dan dipindah ke jangkauan operator jika terlalu jauh. */
+window.POSISI = {
+  robot: [[-2.6, -4.3], [3.05, -4.3], [-1.2, -7.4], [2.0, -7.4]]
+};
 </script>
 
 <script>
 /* =====================================================================
-   SIMULASI K3 VR - MODUL 02 : LOTO ROBOT CELL (V5)
+   SIMULASI K3 VR - MODUL 02 : LOTO ROBOT CELL (V2 - Pintu_1)
    ===================================================================== */
 const T = THREE;
 const A = Object.assign({}, window.ASET || {});
-const HCFG = Object.assign({arahTekuk: 1, turunBahu: .22}, window.TANGAN || {});
 const POS = Object.assign({robot: [[-2.6, -4.3], [3.05, -4.3], [-1.2, -7.4], [2.0, -7.4]]}, window.POSISI || {});
-const BRIGHT = Math.max(.3, Math.min(1.2, A.kecerahan === undefined ? .62 : A.kecerahan));
 const BOX = new T.BoxGeometry(1, 1, 1), CYL = new T.CylinderGeometry(1, 1, 1, 18);
 const _mc = {};
 function M(c, o){ const k = c + JSON.stringify(o || {}); if (!_mc[k]) _mc[k] = new T.MeshStandardMaterial(Object.assign({color: c, roughness: .6, metalness: .1}, o || {})); return _mc[k]; }
-function box(g, m, w, h, d, x, y, z){ const b = new T.Mesh(BOX, m); b.scale.set(w, h, d); b.position.set(x, y, z); b.castShadow = b.receiveShadow = true; g.add(b); return b; }
-function cyl(g, m, r, h, x, y, z, rx, rz){ const c = new T.Mesh(CYL, m); c.scale.set(r, h, r); c.position.set(x, y, z); c.rotation.set(rx || 0, 0, rz || 0); c.castShadow = c.receiveShadow = true; g.add(c); return c; }
+function box(g, m, w, h, d, x, y, z){ const b = new T.Mesh(BOX, m); b.scale.set(w, h, d); b.position.set(x, y, z); g.add(b); return b; }
+function cyl(g, m, r, h, x, y, z, rx, rz){ const c = new T.Mesh(CYL, m); c.scale.set(r, h, r); c.position.set(x, y, z); c.rotation.set(rx || 0, 0, rz || 0); g.add(c); return c; }
 function cv(w, h){ const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 function tex(c){ const t = new T.CanvasTexture(c); if ('colorSpace' in t) t.colorSpace = T.SRGBColorSpace; return t; }
 function rr(x, a, b, w, h, r){ x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r); x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); }
@@ -89,44 +84,16 @@ function findNode(root, name){
   return hit;
 }
 
-/* ---------------- TEXTURE BAWAAN ---------------- */
-function brushedTex(){
-  const c = cv(256, 256), x = c.getContext('2d');
-  x.fillStyle = '#c9ced3'; x.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1400; i++){
-    const v = 170 + Math.random() * 70 | 0, y = Math.random() * 256;
-    x.strokeStyle = `rgba(${v},${v + 3},${v + 6},${.08 + Math.random() * .18})`; x.lineWidth = Math.random() * 1.4;
-    x.beginPath(); x.moveTo(0, y); x.lineTo(256, y + (Math.random() - .5) * 2); x.stroke();
-  }
-  const t = tex(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(1, 4); return t;
-}
-function mikaTex(){
-  const c = cv(256, 256), x = c.getContext('2d');
-  x.fillStyle = '#e6f1f6'; x.fillRect(0, 0, 256, 256);
-  const g = x.createLinearGradient(0, 0, 256, 256);
-  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.45, 'rgba(255,255,255,.55)'); g.addColorStop(.55, 'rgba(255,255,255,0)');
-  x.fillStyle = g; x.fillRect(0, 0, 256, 256);
-  const t = tex(c); t.wrapS = t.wrapT = T.RepeatWrapping; return t;
-}
-function hazardTex(){
-  const c = cv(128, 128), x = c.getContext('2d');
-  x.fillStyle = '#f2c200'; x.fillRect(0, 0, 128, 128); x.fillStyle = '#1b1b1b';
-  for (let i = -128; i < 256; i += 48){ x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 24, 0); x.lineTo(i + 24 - 128, 128); x.lineTo(i - 128, 128); x.fill(); }
-  const t = tex(c); t.wrapS = t.wrapT = T.RepeatWrapping; return t;
-}
-
-/* ---------------- TITIK-TITIK ALUR (dihitung dari posisi Pintu_1) ---------------- */
-const OUT = new T.Vector3(0, 0, 1), DOOR_C = new T.Vector3(1.55, 0, -2.6);
-const P_START = new T.Vector3(), P_GATE = new T.Vector3(), P_IN = new T.Vector3(), P_CONV = new T.Vector3(),
-      NOISE = new T.Vector3(), FLOOR_T = new T.Vector3();
+/* titik-titik alur (dihitung ulang otomatis dari posisi Pintu_1) */
+const OUT     = new T.Vector3(0, 0, 1);           // arah keluar fence di pintu
+const DOOR_C  = new T.Vector3(1.55, 0, -2.6);     // tengah pintu di lantai
+const P_START = new T.Vector3(), P_GATE = new T.Vector3(), P_IN = new T.Vector3(), NOISE = new T.Vector3();
 function computePath(){
   const lat = new T.Vector3(OUT.z, 0, -OUT.x);
-  P_GATE.copy(DOOR_C).addScaledVector(OUT, 1.25).setY(0);
-  P_START.copy(DOOR_C).addScaledVector(OUT, 4.2).addScaledVector(lat, -1.2).setY(0);
-  P_IN.copy(DOOR_C).addScaledVector(OUT, -1.1).setY(0);
-  P_CONV.copy(DOOR_C).addScaledVector(OUT, -1.85).setY(0);
+  P_GATE.copy(DOOR_C).addScaledVector(OUT, .75).setY(0);
+  P_START.copy(DOOR_C).addScaledVector(OUT, 4.0).addScaledVector(lat, -1.2).setY(0);
+  P_IN.copy(DOOR_C).addScaledVector(OUT, -1.45).setY(0);
   NOISE.copy(DOOR_C).addScaledVector(OUT, -2.6); NOISE.y = .95;
-  FLOOR_T.copy(P_IN).addScaledVector(OUT, -.55).addScaledVector(lat, .25); FLOOR_T.y = 0;
 }
 computePath();
 
@@ -149,12 +116,11 @@ const SND = {
   tone(f, v, d, type){ const C = this.init(); if (!C) return; const o = C.createOscillator(), g = C.createGain();
     o.type = type || 'sine'; o.frequency.setValueAtTime(f, C.currentTime); o.frequency.exponentialRampToValueAtTime(f * .5, C.currentTime + d);
     g.gain.setValueAtTime(v, C.currentTime); g.gain.exponentialRampToValueAtTime(.001, C.currentTime + d); o.connect(g).connect(C.destination); o.start(); o.stop(C.currentTime + d); },
-  clank(v){ v = v || 1; this.tone(320, .25 * v, .18, 'square'); setTimeout(() => this.tone(210, .2 * v, .25, 'square'), 90); },
+  clank(){ this.tone(320, .25, .18, 'square'); setTimeout(() => this.tone(210, .2, .25, 'square'), 90); },
   creak(){ this.tone(180, .06, .5, 'sawtooth'); },
-  step(){ this.tone(90, .08, .08); },
   servo(){ const C = this.init(); if (!C) return; const o = C.createOscillator(), g = C.createGain(); o.type = 'sawtooth';
     o.frequency.setValueAtTime(300, C.currentTime); o.frequency.linearRampToValueAtTime(900, C.currentTime + .45);
-    g.gain.setValueAtTime(.14, C.currentTime); g.gain.exponentialRampToValueAtTime(.001, C.currentTime + .55); o.connect(g).connect(C.destination); o.start(); o.stop(C.currentTime + .55); },
+    g.gain.setValueAtTime(.12, C.currentTime); g.gain.exponentialRampToValueAtTime(.001, C.currentTime + .55); o.connect(g).connect(C.destination); o.start(); o.stop(C.currentTime + .55); },
   hit(){ const C = this.init(); if (!C) return; const s = C.createBufferSource(), f = C.createBiquadFilter(), g = C.createGain();
     s.buffer = this.noise(.8); f.type = 'lowpass'; f.frequency.value = 900; g.gain.setValueAtTime(1, C.currentTime); g.gain.exponentialRampToValueAtTime(.001, C.currentTime + .7);
     s.connect(f).connect(g).connect(C.destination); s.start(); this.tone(60, .9, .6); },
@@ -164,7 +130,7 @@ const SND = {
 
 /* ---------------- ROBOT ---------------- */
 function makeBuiltinRobot(){
-  const Y = M('#f2b705', {roughness: .35, metalness: .25}), D = M('#3a3f45', {roughness: .5}), G = M('#7d858c', {roughness: .3, metalness: .7});
+  const Y = M('#f2b705', {roughness: .45, metalness: .2}), D = M('#3a3f45', {roughness: .5}), G = M('#7d858c', {roughness: .4, metalness: .5});
   const r = new T.Group();
   box(r, D, .9, .12, .9, 0, .06, 0);
   cyl(r, Y, .34, .32, 0, .28, 0);
@@ -192,7 +158,7 @@ function makeGlbRobot(scene, cfg){
   scene.scale.multiplyScalar((cfg.tinggi || 2.2) / Math.max(sz.y, 1e-6)); scene.updateMatrixWorld(true);
   b = new T.Box3().setFromObject(scene); const c = new T.Vector3(); b.getCenter(c);
   scene.position.sub(new T.Vector3(c.x, b.min.y, c.z));
-  scene.traverse(o => { o.frustumCulled = false; if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  scene.traverse(o => { o.frustumCulled = false; });
   const S = cfg.sendi || [], X = cfg.sumbu || ['y', 'x', 'x'], sgn = cfg.balik === -1 ? -1 : 1;
   const autos = [['j1', 'joint1', 'axis1', 'link1', 'a1'], ['j2', 'joint2', 'axis2', 'link2', 'a2'], ['j3', 'joint3', 'axis3', 'link3', 'a3']];
   const js = [0, 1, 2].map(i => findJoint(scene, S[i], autos[i]));
@@ -207,175 +173,7 @@ function makeGlbRobot(scene, cfg){
   return unit;
 }
 
-/* =====================================================================
-   TANGAN FIRST PERSON dari pekerja.glb
-   ===================================================================== */
-const _va = new T.Vector3(), _vb = new T.Vector3(), _q1 = new T.Quaternion(), _q2 = new T.Quaternion(), _q3 = new T.Quaternion();
-function boneNorm(n){ return (n || '').toLowerCase().replace(/mixamorig\d*/g, '').replace(/[^a-z0-9]/g, ''); }
-function makeRig(root){
-  const bones = [];
-  root.traverse(o => { if (o.isBone) bones.push(o); });
-  if (!bones.length) return null;
-  const find = (list, excl) => {
-    for (const c of list){
-      const b = bones.find(b => { const n = boneNorm(b.name); return n.endsWith(c) && !excl.some(e => n.includes(e)); });
-      if (b) return b;
-    }
-    return null;
-  };
-  const exArm = ['fore', 'lower', 'twist', 'hand', 'shoulder', 'clav'];
-  const exHand = ['index', 'thumb', 'middle', 'ring', 'pinky', 'finger'];
-  const fc = b => b ? b.children.find(c => c.isBone) || null : null;
-  const r = {
-    root: root, bones: bones, rest: bones.map(b => b.quaternion.clone()),
-    armR:  find(['rightarm', 'rightupperarm', 'upperarmr', 'uparmr', 'rupperarm', 'armr'], exArm),
-    armL:  find(['leftarm', 'leftupperarm', 'upperarml', 'uparml', 'lupperarm', 'arml'], exArm),
-    foreR: find(['rightforearm', 'rightlowerarm', 'forearmr', 'lowerarmr', 'lowarmr', 'rforearm', 'elbowr'], ['twist']),
-    foreL: find(['leftforearm', 'leftlowerarm', 'forearml', 'lowerarml', 'lowarml', 'lforearm', 'elbowl'], ['twist']),
-    handR: find(['righthand', 'handr', 'rhand', 'wristr'], exHand),
-    handL: find(['lefthand', 'handl', 'lhand', 'wristl'], exHand)
-  };
-  r.handR = r.handR || fc(r.foreR); r.handL = r.handL || fc(r.foreL);
-  r.foreR = r.foreR || fc(r.armR);  r.foreL = r.foreL || fc(r.armL);
-  return r;
-}
-function aimBone(bone, child, dirW){
-  if (!bone || !child || !bone.parent) return;
-  bone.updateWorldMatrix(true, true);
-  bone.getWorldPosition(_va); child.getWorldPosition(_vb);
-  _vb.sub(_va); if (_vb.lengthSq() < 1e-12) return; _vb.normalize();
-  _q1.setFromUnitVectors(_vb, dirW);
-  bone.parent.getWorldQuaternion(_q2);
-  _q3.copy(_q2).invert().multiply(_q1).multiply(_q2);
-  bone.quaternion.premultiply(_q3);
-  bone.updateWorldMatrix(false, true);
-}
-function turnBone(bone, axisW, ang){
-  if (!bone || !bone.parent || !ang) return;
-  bone.updateWorldMatrix(true, false);
-  _q1.setFromAxisAngle(axisW, ang);
-  bone.parent.getWorldQuaternion(_q2);
-  _q3.copy(_q2).invert().multiply(_q1).multiply(_q2);
-  bone.quaternion.premultiply(_q3);
-  bone.updateWorldMatrix(false, true);
-}
-function keepArmsOnly(model, rig){
-  const keep = new Set();
-  [rig.armL, rig.armR].forEach(a => a.traverse(b => { if (b.isBone) keep.add(b); }));
-  let kept = 0;
-  model.traverse(o => {
-    if (o.isSkinnedMesh){
-      const g = o.geometry.clone(); o.geometry = g;
-      const si = g.attributes.skinIndex, sw = g.attributes.skinWeight, bones = o.skeleton.bones;
-      if (!si || !sw){ o.visible = false; return; }
-      const n = si.count, ok = new Uint8Array(n);
-      for (let i = 0; i < n; i++){
-        const ids = [si.getX(i), si.getY(i), si.getZ(i), si.getW(i)], ws = [sw.getX(i), sw.getY(i), sw.getZ(i), sw.getW(i)];
-        let w = 0; for (let k = 0; k < 4; k++) if (keep.has(bones[ids[k]])) w += ws[k];
-        ok[i] = w >= .5 ? 1 : 0;
-      }
-      const src = g.index ? g.index.array : Array.from({length: n}, (_, i) => i);
-      const ranges = g.groups && g.groups.length ? g.groups : [{start: 0, count: src.length, materialIndex: 0}];
-      const out = [], groups = [];
-      ranges.forEach(r => {
-        const st = out.length;
-        for (let t = r.start; t < r.start + r.count; t += 3){
-          const a = src[t], b = src[t + 1], c = src[t + 2];
-          if (ok[a] && ok[b] && ok[c]) out.push(a, b, c);
-        }
-        groups.push({start: st, count: out.length - st, materialIndex: r.materialIndex || 0});
-      });
-      g.setIndex(out);
-      if (g.groups && g.groups.length){ g.clearGroups(); groups.forEach(x => g.addGroup(x.start, x.count, x.materialIndex)); }
-      if (!out.length) o.visible = false; else kept += out.length / 3;
-    } else if (o.isMesh){
-      let p = o.parent, under = false;
-      while (p){ if (keep.has(p)){ under = true; break; } p = p.parent; }
-      if (!under) o.visible = false; else kept++;
-    }
-  });
-  return kept;
-}
-const _sv = new T.Vector3(), _ev = new T.Vector3(), _dv = new T.Vector3(), _pv = new T.Vector3();
-function setupFPRig(model){
-  const r = makeRig(model);
-  if (!r || !r.armL || !r.armR || !r.foreL || !r.foreR || !r.handL || !r.handR) return null;
-  model.updateMatrixWorld(true);
-  const wp = b => b.getWorldPosition(new T.Vector3());
-  const PALM = new T.Vector3(0, -1, 0);
-  r.sides = {};
-  [['L', -1], ['R', 1]].forEach(([k, s]) => {
-    const A_ = r['arm' + k], F = r['fore' + k], H = r['hand' + k];
-    const kids = H.children.filter(c => c.isBone);
-    const ref = kids.find(c => boneNorm(c.name).includes('middle')) || kids.find(c => boneNorm(c.name).includes('index')) || kids[0] || null;
-    const hqi = H.getWorldQuaternion(new T.Quaternion()).invert();
-    const fingers = [];
-    H.traverse(b => {
-      if (!b.isBone || b === H) return;
-      const c = b.children.find(x => x.isBone); if (!c) return;
-      const dir = wp(c).sub(wp(b)); if (dir.lengthSq() < 1e-10) return; dir.normalize();
-      const axisW = new T.Vector3().crossVectors(dir, PALM); if (axisW.lengthSq() < 1e-6) return; axisW.normalize();
-      const bqi = b.getWorldQuaternion(new T.Quaternion()).invert();
-      const n = boneNorm(b.name);
-      fingers.push({b: b, axis: axisW.applyQuaternion(bqi), thumb: n.includes('thumb'), index: n.includes('index')});
-    });
-    r.sides[s] = {A: A_, F: F, H: H, ref: ref, fingers: fingers,
-      L1: wp(F).distanceTo(wp(A_)), L2: wp(H).distanceTo(wp(F)), palmLocal: PALM.clone().applyQuaternion(hqi)};
-  });
-  return r;
-}
-function solveArm(S, target, poleW, fingerDirW, palmW, curl, thumb, index){
-  const A_ = S.A, F = S.F, H = S.H;
-  A_.getWorldPosition(_sv);
-  _dv.copy(target).sub(_sv);
-  let d = _dv.length(); if (d < 1e-4) return;
-  _dv.divideScalar(d);
-  const L1 = S.L1, L2 = S.L2;
-  d = Math.min(Math.max(d, Math.abs(L1 - L2) + 1e-3), L1 + L2 - 1e-3);
-  const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
-  _pv.copy(poleW).addScaledVector(_dv, -poleW.dot(_dv)); if (_pv.lengthSq() < 1e-8) _pv.set(0, -1, 0); _pv.normalize();
-  _ev.copy(_sv).addScaledVector(_dv, a).addScaledVector(_pv, h);
-  aimBone(A_, F, _ev.clone().sub(_sv).normalize());
-  F.getWorldPosition(_ev);
-  const wrist = _sv.copy(_dv).multiplyScalar(d).add(A_.getWorldPosition(new T.Vector3()));
-  aimBone(F, H, wrist.sub(_ev).normalize());
-  if (S.ref){
-    aimBone(H, S.ref, fingerDirW);
-    const hq = H.getWorldQuaternion(new T.Quaternion());
-    const cur = S.palmLocal.clone().applyQuaternion(hq);
-    const c1 = cur.addScaledVector(fingerDirW, -cur.dot(fingerDirW));
-    const c2 = palmW.clone().addScaledVector(fingerDirW, -palmW.dot(fingerDirW));
-    if (c1.lengthSq() > 1e-6 && c2.lengthSq() > 1e-6){
-      c1.normalize(); c2.normalize();
-      turnBone(H, fingerDirW, Math.atan2(new T.Vector3().crossVectors(c1, c2).dot(fingerDirW), c1.dot(c2)));
-    }
-  }
-  if (S.fingers.length < 3 && Math.abs(curl) > .4){
-    const lat = new T.Vector3().crossVectors(fingerDirW, palmW).normalize();
-    turnBone(H, lat, -(Math.abs(curl) - .4) * .9 * Math.sign(curl));
-  }
-  S.fingers.forEach(f => {
-    const ang = f.thumb ? thumb * .55 : (f.index ? index : curl) * 1.15;
-    if (ang) f.b.quaternion.multiply(_q1.setFromAxisAngle(f.axis, ang));
-  });
-}
-function makeFallbackHand(side){
-  const root = new T.Group();
-  const glove = M('#2f3438', {roughness: .85}), cuffM = M('#f08c00', {roughness: .6});
-  const palm = new T.Mesh(new T.SphereGeometry(1, 16, 10), glove);
-  palm.scale.set(.046, .02, .06); palm.position.set(0, 0, -.05); root.add(palm);
-  const fingers = [-1.5, -.5, .5, 1.5].map(i => {
-    const j = new T.Group(); j.position.set(side * i * .021, 0, -.1); root.add(j);
-    const m = new T.Mesh(new T.CylinderGeometry(.01, .011, .075, 8), glove); m.rotation.x = -Math.PI / 2; m.position.z = -.035; j.add(m);
-    return j;
-  });
-  const cuff = new T.Mesh(new T.CylinderGeometry(.044, .047, .07, 16), cuffM);
-  cuff.rotation.x = Math.PI / 2; cuff.position.z = .028; root.add(cuff);
-  root.userData.set = c => fingers.forEach(j => { j.rotation.x = -c * 1.4; });
-  return root;
-}
-
-/* ---------------- PANEL UI ---------------- */
+/* ---------------- PANEL ---------------- */
 function drawPanel(c, p, hover){
   const x = c.getContext('2d'), w = c.width, h = c.height;
   x.clearRect(0, 0, w, h);
@@ -400,55 +198,22 @@ function drawPanel(c, p, hover){
   });
 }
 
-const _cp = new T.Vector3(), _cq = new T.Quaternion(), _e = new T.Euler(), _qe = new T.Quaternion();
-
 AFRAME.registerComponent('loto', {
   init(){
     this.cam = document.getElementById('cam'); this.rig = document.getElementById('rig');
     this.world = new T.Group(); this.el.object3D.add(this.world);
     this.keyHold = false; this.mouseHold = false; this.doorOpen = 0;
-    this.setupLook();
-    this.build(); this.buildUI(); this.buildHands(); this.bindInput();
+    this.build(); this.buildUI(); this.bindInput();
     this.placeProps();
     this.reset();
     this.loadAssets();
   },
 
-  /* ============ SUASANA REDUP + PANTULAN + BAYANGAN ============ */
-  setupLook(){
-    const R = this.el.renderer;
-    R.toneMappingExposure = .95 * BRIGHT + .15;
-    const es = new T.Scene();
-    const gc = cv(16, 256), gx = gc.getContext('2d'), gg = gx.createLinearGradient(0, 0, 0, 256);
-    gg.addColorStop(0, '#9a9f9c'); gg.addColorStop(.45, '#5c6266'); gg.addColorStop(.6, '#33383c'); gg.addColorStop(1, '#1c1f22');
-    gx.fillStyle = gg; gx.fillRect(0, 0, 16, 256);
-    es.add(new T.Mesh(new T.SphereGeometry(20, 32, 16), new T.MeshBasicMaterial({map: tex(gc), side: T.BackSide})));
-    for (let i = -2; i <= 2; i++){ const s = new T.Mesh(new T.BoxGeometry(.5, .1, 14), new T.MeshBasicMaterial({color: '#fff4dc'})); s.position.set(i * 4, 9, 0); es.add(s); }
-    const pm = new T.PMREMGenerator(R);
-    this.el.object3D.environment = pm.fromScene(es, .03).texture; pm.dispose();
-    const L = new T.DirectionalLight('#ffe7c4', 1.25 * BRIGHT);
-    L.position.set(3, 12, 1); L.target.position.set(0, 0, -6);
-    if (A.bayangan !== false){
-      R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap;
-      L.castShadow = true; L.shadow.mapSize.set(2048, 2048); L.shadow.bias = -.0004; L.shadow.normalBias = .02;
-      const sc = L.shadow.camera; sc.left = -10; sc.right = 10; sc.top = 10; sc.bottom = -10; sc.near = 1; sc.far = 40;
-    }
-    this.el.object3D.add(L); this.el.object3D.add(L.target);
-    this.el.object3D.add(new T.HemisphereLight('#c9d3dc', '#2a2d30', .38 * BRIGHT));
-    [[-3, -5], [2, -5], [-1, -8], [4, -8]].forEach(p => {
-      const pl = new T.PointLight('#ffd9a0', 2.2 * BRIGHT, 7, 1.6); pl.position.set(p[0], 5.8, p[1]); this.el.object3D.add(pl);
-    });
-  },
-
-  /* ============ INPUT ============ */
+  /* ============ INPUT (tahan untuk menarik pintu) ============ */
   bindInput(){
     document.querySelectorAll('.ctrl').forEach(c => {
-      c.addEventListener('controllerconnected', () => { c._connected = true; });
-      c.addEventListener('controllerdisconnected', () => { c._connected = false; c._hold = c._grip = c._trig = false; });
-      c.addEventListener('triggerdown', () => { c._trig = true; c._hold = true; });
-      c.addEventListener('triggerup',   () => { c._trig = false; c._hold = !!c._grip; });
-      c.addEventListener('gripdown',    () => { c._grip = true; c._hold = true; });
-      c.addEventListener('gripup',      () => { c._grip = false; c._hold = !!c._trig; });
+      ['triggerdown', 'gripdown'].forEach(e => c.addEventListener(e, () => { c._hold = true; }));
+      ['triggerup', 'gripup'].forEach(e => c.addEventListener(e, () => { c._hold = false; }));
     });
     window.addEventListener('keydown', e => { if (e.code === 'Space'){ this.keyHold = true; e.preventDefault(); } });
     window.addEventListener('keyup', e => { if (e.code === 'Space') this.keyHold = false; });
@@ -466,13 +231,13 @@ AFRAME.registerComponent('loto', {
     if (el) el.innerHTML = Object.keys(this._st).map(k => '<span class="' + (this._st[k] ? 'ok' : '') + '">' + (this._st[k] ? '&#10004; ' : '&#8226; ') + k + '</span>').join('');
     console.log('[ASET] ' + name + ': ' + (ok ? 'OK' : 'tidak ditemukan'));
   },
-  glb(cfg, name, done, fail){
-    if (!cfg || !cfg.file){ if (fail) fail(); return; }
+  glb(cfg, name, done){
+    if (!cfg || !cfg.file) return;
     if (!this._gl) this._gl = new T.GLTFLoader();
     this._gl.load(cfg.file, g => {
       try { done(g); this.status(name, true); }
-      catch(e){ console.error(e); this.status(name, false); if (fail) fail(); window.showErr(name + ' gagal dipasang', e.message + '<br>Simulasi memakai objek bawaan.'); }
-    }, undefined, () => { this.status(name, false); if (fail) fail(); });
+      catch(e){ console.error(e); this.status(name, false); window.showErr(name + ' gagal dipasang', e.message + '<br>Simulasi memakai objek bawaan.'); }
+    }, undefined, () => this.status(name, false));
   },
   texture(cfg, name, done){
     if (!cfg || !cfg.file) return;
@@ -492,102 +257,51 @@ AFRAME.registerComponent('loto', {
     b = new T.Box3().setFromObject(scene); const c = new T.Vector3(); b.getCenter(c);
     scene.position.sub(new T.Vector3(c.x, b.min.y, c.z));
     const p = cfg.posisi || [0, 0, 0]; g.position.set(p[0], p[1], p[2]);
-    scene.traverse(o => { o.frustumCulled = false; if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+    scene.traverse(o => { o.frustumCulled = false; });
     this.world.add(g); g.updateMatrixWorld(true);
     return new T.Box3().setFromObject(g);
   },
 
-  /* ============ FENCE: pintu, sisi operator, pintu ganda, panel, lampu ============ */
+  /* Pintu_1 dari fence.glb: origin = engsel */
   setupDoor(scene, fenceBox){
     const F = A.fence || {};
-    this.stackLight.visible = false;
-    const pnl = findNode(scene, F.panelLOTO);
-    this.status('Panel_LOTO', !!pnl);
-    if (pnl){ pnl.visible = true; pnl.traverse(o => { o.visible = true; }); this.lotoPanel.visible = false; }
-    const lamp = findNode(scene, F.lampuHijau);
-    if (lamp) lamp.traverse(m => { if (m.isMesh){ m.material = m.material.clone(); m.material.emissive = new T.Color('#2ecc40'); m.material.emissiveIntensity = 1.4; this.lampMats.push(m.material); } });
-
     const d = findNode(scene, F.pintu);
     if (!d){ this.status(F.pintu || 'Pintu_1', false);
-      const n = []; scene.traverse(o => { if (o.name) n.push(o.name); });
-      console.log('[ASET] objek di fence.glb:', n.slice(0, 80).join(', '));
-      window.showErr('Objek "' + (F.pintu || 'Pintu_1') + '" tidak ditemukan di fence.glb', 'Pastikan nama objek daun pintu sama persis, lalu export ulang.');
+      window.showErr('Objek "' + (F.pintu || 'Pintu_1') + '" tidak ditemukan di fence.glb',
+        'Pastikan nama objek daun pintu di Outliner Blender sama persis, lalu export ulang. Simulasi tetap jalan tanpa animasi pintu.');
       return; }
     scene.updateMatrixWorld(true);
     const db = new T.Box3().setFromObject(d), dc = new T.Vector3(); db.getCenter(dc);
-    const ds = new T.Vector3(); db.getSize(ds);
-    const fam0 = new Set(); d.traverse(x => fam0.add(x));
-
-    // ---- sisi operator (arah KELUAR fence di Pintu_1) ----
     const fc = new T.Vector3(); fenceBox.getCenter(fc);
+    // arah keluar: dari tengah fence ke pintu, dibulatkan ke sumbu X / Z
     const o = dc.clone().sub(fc); o.y = 0;
     if (Math.abs(o.x) > Math.abs(o.z)) OUT.set(Math.sign(o.x) || 1, 0, 0); else OUT.set(0, 0, Math.sign(o.z) || 1);
-    const sisi = (F.sisiOperator || 'otomatis').toLowerCase();
-    if (sisi === 'panel' && pnl){
-      const pc = new T.Box3().setFromObject(pnl).getCenter(new T.Vector3()).sub(dc);
-      if (Math.abs(OUT.x) > .5) OUT.set(Math.sign(pc.x) || OUT.x, 0, 0); else OUT.set(0, 0, Math.sign(pc.z) || OUT.z);
-    }
-    else if (sisi === 'balik') OUT.negate();
-    else if (sisi === 'depan') OUT.set(0, 0, 1);
-    else if (sisi === 'belakang') OUT.set(0, 0, -1);
-    else if (sisi === 'kanan') OUT.set(1, 0, 0);
-    else if (sisi === 'kiri') OUT.set(-1, 0, 0);
     DOOR_C.set(dc.x, 0, dc.z);
     computePath();
-    // pastikan titik berdiri tidak berada di dalam objek (panel, bollard, dll.)
-    const solids = []; scene.traverse(x => { if (x.isMesh && x.visible && !fam0.has(x)) solids.push(new T.Box3().setFromObject(x).expandByScalar(.35)); });
-    const blocked = p => solids.some(b => b.containsPoint(new T.Vector3(p.x, 1.0, p.z)));
-    const lat = new T.Vector3(OUT.z, 0, -OUT.x);
-    const tryFree = (pt, base, dist) => {
-      for (const s of [0, .6, -.6, 1.2, -1.2, 1.8, -1.8]){
-        for (const dd of [dist, dist + .6, dist + 1.2]){
-          const c = DOOR_C.clone().addScaledVector(OUT, dd).addScaledVector(lat, s); c.y = 0;
-          if (!blocked(c)){ pt.copy(c); return true; }
-        }
-      }
-      return false;
-    };
-    tryFree(P_START, DOOR_C, 3.2); tryFree(P_GATE, DOOR_C, 1.25);
-    // perbesar gudang jika fence besar
-    const fs = new T.Vector3(); fenceBox.getSize(fs); const fcen = new T.Vector3(); fenceBox.getCenter(fcen);
-    const need = Math.max(fs.x, fs.z) / 2 + 8;
-    if (need > 15){ const k = need / 15; this.walls.scale.set(k, 1, k); this.walls.position.set(fcen.x * (1 - 1 / k), 0, fcen.z * (1 - 1 / k)); }
-
-    // ---- pintu ganda: hanya yang benar-benar menumpuk & sejajar di bidang pintu ----
-    const fam = fam0;
-    const dw = Math.max(ds.x, ds.z), pad = .06; const hid = [];
-    const along = Math.abs(OUT.x) > .5 ? 'z' : 'x', across = along === 'x' ? 'z' : 'x';
-    scene.traverse(x => {
-      if (!x.isMesh || fam.has(x) || !x.visible) return;
-      let p = x.parent; while (p){ if (fam.has(p) || (pnl && p === pnl)) return; p = p.parent; }
-      const b = new T.Box3().setFromObject(x), c = new T.Vector3(), s = new T.Vector3(); b.getCenter(c); b.getSize(s);
-      const inPlane = Math.abs(c[across] - dc[across]) < .12;
-      const inside = c[along] > db.min[along] - pad && c[along] < db.max[along] + pad && c.y > db.min.y - pad && c.y < db.max.y + pad;
-      if (inPlane && inside && s[along] > .6 * dw && s.y > .5 * ds.y){ x.visible = false; hid.push(x.name || '(tanpa nama)'); }
-    });
-    console.log('[ASET] pintu ganda disembunyikan: ' + (hid.length ? hid.join(', ') : 'tidak ada'));
-
-    // ---- engsel & arah buka ----
+    // sumbu putar = sumbu vertikal dunia dalam koordinat lokal pintu
     const wq = d.getWorldQuaternion(new T.Quaternion());
     const axis = new T.Vector3(0, 1, 0).applyQuaternion(wq.clone().invert()).normalize();
     const rest = d.quaternion.clone(), q = new T.Quaternion();
+    // arah buka otomatis: ke luar (ke arah operator)
+    let sign = 1;
     d.quaternion.copy(rest).multiply(q.setFromAxisAngle(axis, 1.0)); d.updateMatrixWorld(true);
     const t1 = new T.Box3().setFromObject(d).getCenter(new T.Vector3());
-    d.quaternion.copy(rest); d.updateMatrixWorld(true);
-    let sign = t1.sub(dc).dot(OUT) > 0 ? 1 : -1;
-    if (F.bukaKe !== 'luar') sign = -sign;
+    if (t1.sub(dc).dot(OUT) < 0) sign = -1;
+    d.quaternion.copy(rest);
+    if ((F.sudutBuka || 100) < 0) sign = -sign;
     this.door = {node: d, rest: rest, axis: axis, sign: sign, max: Math.abs(F.sudutBuka || 100) * Math.PI / 180};
-    const piv = d.getWorldPosition(new T.Vector3());
-    if (piv.distanceTo(new T.Vector3(dc.x, piv.y, dc.z)) < dw * .3)
-      window.showErr('Origin Pintu_1 bukan di engsel', 'Pintu akan berputar di tengah. Di Blender: letakkan 3D cursor di engsel &rarr; Set Origin &rarr; Origin to 3D Cursor, lalu export ulang.');
+    // perlengkapan opsional dari model
+    const lamp = findNode(scene, F.lampuHijau);
+    if (lamp){ lamp.traverse(m => { if (m.isMesh){ m.material = m.material.clone(); m.material.emissive = new T.Color('#2ecc40'); m.material.emissiveIntensity = 1.2; this.lampMats.push(m.material); } }); this.stackLight.visible = false; }
+    if (findNode(scene, F.panelLOTO)) this.lotoPanel.visible = false;
     this.gate.visible = false;
     this.placeProps(); this.placeHitter(); if (this.state === 'intro') this.reset();
-    console.log('[ASET] Pintu_1: sisi operator = ' + sisi + ', arah keluar (' + OUT.x + ', ' + OUT.z + '), titik awal (' + P_START.x.toFixed(2) + ', ' + P_START.z.toFixed(2) + '), ukuran fence ' + (() => { const v = new T.Vector3(); fenceBox.getSize(v); return v.x.toFixed(1) + ' x ' + v.z.toFixed(1) + ' m'; })());
+    console.log('[ASET] Pintu_1 ditemukan. Arah keluar fence = (' + OUT.x + ', ' + OUT.z + ')');
   },
   setDoor(k){
     const a = eio(cl(k));
     if (this.door){ const D = this.door; D.node.quaternion.copy(D.rest).multiply(new T.Quaternion().setFromAxisAngle(D.axis, D.sign * D.max * a)); }
-    this.gate.rotation.y = a * 1.7;
+    this.gate.rotation.y = -a * 1.7;
   },
 
   loadAssets(){
@@ -614,38 +328,21 @@ AFRAME.registerComponent('loto', {
         if (first){ first = false; console.log('[ASET] robot.glb: sendi terdeteksi = ' + nu.joints + '/3'); }
       });
     });
-    this.glb(A.pekerja, 'pekerja.glb (tangan)', g => {
-      const root = new T.Group(); this.el.object3D.add(root);
-      const sc = g.scene; sc.updateMatrixWorld(true);
-      let b = new T.Box3().setFromObject(sc), sz = new T.Vector3(); b.getSize(sz);
-      sc.scale.multiplyScalar((A.pekerja.tinggi || 1.75) / Math.max(sz.y, 1e-6)); sc.updateMatrixWorld(true);
-      b = new T.Box3().setFromObject(sc); const c = new T.Vector3(); b.getCenter(c);
-      sc.position.sub(new T.Vector3(c.x, b.min.y, c.z));
-      root.add(sc); root.updateMatrixWorld(true);
-      sc.traverse(o => { o.frustumCulled = false; if (o.isMesh) o.castShadow = false; });
-      const rig = setupFPRig(sc);
-      if (!rig){ root.parent.remove(root); this.fpMode = 'code'; return; }
-      if (!keepArmsOnly(sc, rig)){ root.parent.remove(root); this.fpMode = 'code'; return; }
-      sc.rotation.y += Math.PI; sc.updateMatrixWorld(true);
-      const r2 = setupFPRig(sc);
-      const sL = r2.sides[-1].A.getWorldPosition(new T.Vector3()), sR = r2.sides[1].A.getWorldPosition(new T.Vector3());
-      if (sL.x > sR.x){ const t = r2.sides[-1]; r2.sides[-1] = r2.sides[1]; r2.sides[1] = t; }
-      r2.shoulderMid = sL.clone().add(sR).multiplyScalar(.5);
-      r2.bend = HCFG.arahTekuk === -1 ? -1 : 1;
-      this.fp = {root: root, rig: r2}; this.fpMode = 'glb';
-    }, () => { this.fpMode = 'code'; });
   },
 
+  /* robot terdekat ke titik periksa = penabrak; dipindah ke jangkauan jika terlalu jauh */
   placeHitter(){
     let best = 1e9, hb = null;
-    this.units.forEach(u => { const d = u.root.position.distanceTo(P_CONV); if (d < best){ best = d; hb = u; } });
+    this.units.forEach(u => { const d = u.root.position.distanceTo(P_IN); if (d < best){ best = d; hb = u; } });
     this.hitter = hb;
     if (best > 2.0 || best < .9){
       const lat = new T.Vector3(OUT.z, 0, -OUT.x);
-      hb.root.position.copy(P_CONV).addScaledVector(OUT, -.4).addScaledVector(lat, 1.2);
+      hb.root.position.copy(P_IN).addScaledVector(OUT, -.6).addScaledVector(lat, 1.15);
     }
     const d = NOISE.clone().sub(hb.root.position); hb.face = Math.atan2(d.x, d.z);
   },
+
+  /* perlengkapan K3 mengikuti posisi pintu */
   placeProps(){
     this.props.position.copy(DOOR_C); this.props.rotation.y = Math.atan2(OUT.x, OUT.z);
     this.marker.position.copy(NOISE).add(new T.Vector3(0, .55, 0));
@@ -657,37 +354,39 @@ AFRAME.registerComponent('loto', {
     const fc = cv(512, 512), fx = fc.getContext('2d'); fx.fillStyle = '#5d6469'; fx.fillRect(0, 0, 512, 512);
     for (let i = 0; i < 7000; i++){ const v = 80 + Math.random() * 40 | 0; fx.fillStyle = `rgba(${v},${v + 5},${v + 8},.25)`; fx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2); }
     const ft = tex(fc); ft.wrapS = ft.wrapT = T.RepeatWrapping; ft.repeat.set(8, 8);
-    this.floorMat = new T.MeshStandardMaterial({map: ft, roughness: .8, envMapIntensity: .35});
-    const floor = new T.Mesh(new T.PlaneGeometry(90, 90), this.floorMat);
-    floor.rotation.x = -Math.PI / 2; floor.position.z = -4; floor.receiveShadow = true; W.add(floor);
+    this.floorMat = new T.MeshStandardMaterial({map: ft, roughness: .7});
+    const floor = new T.Mesh(new T.PlaneGeometry(40, 40), this.floorMat);
+    floor.rotation.x = -Math.PI / 2; floor.position.z = -4; W.add(floor);
     const wc = cv(256, 64), wx = wc.getContext('2d'); const gr = wx.createLinearGradient(0, 0, 64, 0);
-    gr.addColorStop(0, '#7f878c'); gr.addColorStop(.4, '#a3a9ac'); gr.addColorStop(.7, '#71797e'); gr.addColorStop(1, '#7f878c');
+    gr.addColorStop(0, '#9aa3a8'); gr.addColorStop(.4, '#c3c9cc'); gr.addColorStop(.7, '#8e979c'); gr.addColorStop(1, '#9aa3a8');
     for (let i = 0; i < 4; i++){ wx.save(); wx.translate(i * 64, 0); wx.fillStyle = gr; wx.fillRect(0, 0, 64, 64); wx.restore(); }
     const wt = tex(wc); wt.wrapS = wt.wrapT = T.RepeatWrapping; wt.repeat.set(40, 1);
-    this.wallMat = new T.MeshStandardMaterial({map: wt, roughness: .7, envMapIntensity: .25});
-    this.walls = new T.Group(); W.add(this.walls); const WW = this.walls;
-    const bw = new T.Mesh(new T.PlaneGeometry(40, 9), this.wallMat); bw.position.set(0, 4.5, -18); WW.add(bw);
-    [-18, 18].forEach(x => { const s = new T.Mesh(new T.PlaneGeometry(30, 9), this.wallMat); s.position.set(x, 4.5, -4); s.rotation.y = x < 0 ? Math.PI / 2 : -Math.PI / 2; WW.add(s); });
-    const fw = new T.Mesh(new T.PlaneGeometry(40, 9), this.wallMat); fw.position.set(0, 4.5, 10); fw.rotation.y = Math.PI; WW.add(fw);
-    const roof = new T.Mesh(new T.PlaneGeometry(40, 30), M('#2c3135', {side: T.DoubleSide})); roof.rotation.x = Math.PI / 2; roof.position.set(0, 9, -4); WW.add(roof);
+    this.wallMat = new T.MeshStandardMaterial({map: wt, roughness: .6});
+    const bw = new T.Mesh(new T.PlaneGeometry(40, 9), this.wallMat); bw.position.set(0, 4.5, -18); W.add(bw);
+    [-18, 18].forEach(x => { const s = new T.Mesh(new T.PlaneGeometry(30, 9), this.wallMat); s.position.set(x, 4.5, -4); s.rotation.y = x < 0 ? Math.PI / 2 : -Math.PI / 2; W.add(s); });
+    const fw = new T.Mesh(new T.PlaneGeometry(40, 9), this.wallMat); fw.position.set(0, 4.5, 10); fw.rotation.y = Math.PI; W.add(fw);
+    const roof = new T.Mesh(new T.PlaneGeometry(40, 30), M('#4b5258', {side: T.DoubleSide})); roof.rotation.x = Math.PI / 2; roof.position.set(0, 9, -4); W.add(roof);
     for (let x = -15; x <= 15; x += 5){
-      box(W, M('#262b2f'), .3, .5, 28, x, 8.6, -4);
+      box(W, M('#3b4246'), .3, .5, 28, x, 8.6, -4);
       const lg = new T.Group(); lg.position.set(x, 6.5, -5); W.add(lg);
-      const on = x % 10 === 0;
-      box(lg, new T.MeshStandardMaterial({color: on ? '#fff3d6' : '#55585a', emissive: on ? '#ffe7b8' : '#000', emissiveIntensity: on ? 1.1 : 0}), .2, .05, 2.3, 0, 0, 0);
+      box(lg, new T.MeshStandardMaterial({color: '#fffdf0', emissive: '#fff6d8', emissiveIntensity: .9}), .2, .05, 2.3, 0, 0, 0);
     }
 
     // ---- FENCE bawaan ----
     this.fenceG = new T.Group(); this.world.add(this.fenceG); W = this.fenceG;
-    const post = new T.MeshStandardMaterial({color: '#cfd4d8', map: brushedTex(), metalness: .85, roughness: .3}), kick = M('#d6d9dc', {roughness: .5});
-    const mikaM = new T.MeshStandardMaterial({color: '#d4e8f2', map: mikaTex(), transparent: true, opacity: .28, roughness: .04, metalness: .1, envMapIntensity: 2.2, side: T.DoubleSide, depthWrite: false});
+    const mc = cv(128, 128), mx = mc.getContext('2d');
+    mx.strokeStyle = '#d9dcdf'; mx.lineWidth = 3;
+    for (let i = 0; i <= 128; i += 16){ mx.beginPath(); mx.moveTo(i, 0); mx.lineTo(i, 128); mx.stroke(); mx.beginPath(); mx.moveTo(0, i); mx.lineTo(128, i); mx.stroke(); }
+    const meshTex = tex(mc); meshTex.wrapS = meshTex.wrapT = T.RepeatWrapping;
+    const meshMat = () => { const t = meshTex.clone(); t.needsUpdate = true; t.repeat.set(6, 6); return new T.MeshStandardMaterial({map: t, transparent: true, alphaTest: .3, side: T.DoubleSide, roughness: .5, metalness: .4}); };
+    const post = M('#c8ccd0', {metalness: .4, roughness: .4}), kick = M('#d6d9dc', {roughness: .5});
     const xs = [-4.5, -3.5, -2.5, -1.5, -.5, .5, 1.05, 2.05, 3.0, 3.75, 4.5];
     const side = (pts, along) => {
       for (let i = 0; i < pts.length - 1; i++){
         const a = pts[i], b = pts[i + 1];
         if (along === 'front' && a === 1.05) continue;
         const len = Math.abs(b - a), mid = (a + b) / 2;
-        const panel = new T.Mesh(new T.PlaneGeometry(len - .05, 1.7), mikaM); panel.renderOrder = 2;
+        const panel = new T.Mesh(new T.PlaneGeometry(len - .05, 1.7), meshMat());
         if (along === 'front' || along === 'back'){
           const z = along === 'front' ? -2.6 : -9.4;
           panel.position.set(mid, 1.15, z); W.add(panel); box(W, kick, len, .3, .03, mid, .15, z);
@@ -703,12 +402,12 @@ AFRAME.registerComponent('loto', {
     const zs = [-9.4, -8.4, -7.4, -6.4, -5.4, -4.4, -3.5, -2.6];
     side(zs, 'left'); side(zs, 'right');
     this.gate = new T.Group(); this.gate.position.set(1.05, 0, -2.6); this.world.add(this.gate);
-    const gp = new T.Mesh(new T.PlaneGeometry(.95, 1.7), mikaM); gp.position.set(.5, 1.15, 0); gp.renderOrder = 2; this.gate.add(gp);
+    const gp = new T.Mesh(new T.PlaneGeometry(.95, 1.7), meshMat()); gp.position.set(.5, 1.15, 0); this.gate.add(gp);
     box(this.gate, post, .04, 2.0, .04, .02, 1.05, 0); box(this.gate, post, .04, 2.0, .04, .98, 1.05, 0);
     box(this.gate, post, 1.0, .04, .04, .5, 2.05, 0); box(this.gate, kick, 1.0, .3, .03, .5, .15, 0);
     box(this.gate, M('#222'), .04, .2, .06, .9, 1.05, .04);
 
-    // ---- perlengkapan K3 (lokal: +Z = keluar fence, 0 = tengah pintu) ----
+    // ---- perlengkapan K3 (koordinat lokal: +Z = keluar fence, 0 = tengah pintu) ----
     this.props = new T.Group(); this.world.add(this.props); W = this.props;
     box(W, M('#f2c200'), .1, .16, .08, .57, 1.1, .05);
     const tag = cv(256, 128), tx = tag.getContext('2d'); tx.fillStyle = '#e0242b'; tx.fillRect(0, 0, 256, 128);
@@ -722,25 +421,24 @@ AFRAME.registerComponent('loto', {
       cyl(this.stackLight, m, .05, .09, -1.0, y, .15); if (i === 0) this.lampMats.push(m);
     });
     this.lotoPanel = new T.Group(); this.lotoPanel.position.set(-2.4, 0, .45); W.add(this.lotoPanel);
-    box(this.lotoPanel, M('#8e979c', {metalness: .5, roughness: .4}), .6, .8, .2, 0, 1.3, 0);
+    box(this.lotoPanel, M('#8e979c', {metalness: .3}), .6, .8, .2, 0, 1.3, 0);
     const lc = cv(256, 128), lx = lc.getContext('2d'); lx.fillStyle = '#fff'; lx.fillRect(0, 0, 256, 128);
     lx.fillStyle = '#e0242b'; lx.font = 'bold 34px Arial'; lx.textAlign = 'center'; lx.fillText('MAIN POWER', 128, 50);
     lx.fillStyle = '#16233a'; lx.font = 'bold 24px Arial'; lx.fillText('LOTO POINT', 128, 92);
     const lb = new T.Mesh(new T.PlaneGeometry(.5, .25), new T.MeshBasicMaterial({map: tex(lc)})); lb.position.set(0, 1.55, .105); this.lotoPanel.add(lb);
     box(this.lotoPanel, M('#e0242b'), .08, .22, .08, 0, 1.2, .14); box(this.lotoPanel, M('#555'), .08, .9, .08, 0, .45, 0);
-    const hz = hazardTex(); hz.repeat.set(30, 1);
-    const strip = new T.Mesh(new T.PlaneGeometry(9.3, .12), new T.MeshStandardMaterial({map: hz, roughness: .6}));
-    strip.rotation.x = -Math.PI / 2; strip.position.set(0, .006, .3); strip.receiveShadow = true; W.add(strip);
+    // garis kuning walkway di depan fence
+    box(W, M('#f2c200'), 9.3, .01, .1, 0, .005, .25);
 
     // ---- CONVEYOR bawaan ----
     this.convG = new T.Group(); this.world.add(this.convG); W = this.convG;
     this.rollers = [];
-    const cf = M('#c8323a', {roughness: .4, metalness: .2}), rm = M('#b9bfc4', {metalness: .8, roughness: .25}), leg = M('#8e979c', {metalness: .6, roughness: .4});
+    const cf = M('#c8323a', {roughness: .5}), rm = M('#b9bfc4', {metalness: .6, roughness: .3});
     box(W, cf, 8.6, .12, .06, 0, .9, -5.05); box(W, cf, 8.6, .12, .06, 0, .9, -5.95);
-    for (let x = -4.2; x <= 4.2; x += .8){ box(W, leg, .06, .85, .06, x, .43, -5.1); box(W, leg, .06, .85, .06, x, .43, -5.9); }
+    for (let x = -4.2; x <= 4.2; x += .8){ box(W, M('#8e979c'), .06, .85, .06, x, .43, -5.1); box(W, M('#8e979c'), .06, .85, .06, x, .43, -5.9); }
     for (let x = -4.25; x <= 4.25; x += .2){ this.rollers.push(cyl(W, rm, .045, .85, x, .92, -5.5, Math.PI / 2)); }
     this.boxes = [];
-    for (let i = 0; i < 5; i++) this.boxes.push(box(this.world, M('#c9a46b', {roughness: .9}), .5, .35, .5, -4 + i * 1.8, 1.14, -5.5));
+    for (let i = 0; i < 5; i++) this.boxes.push(box(this.world, M('#c9a46b'), .5, .35, .5, -4 + i * 1.8, 1.14, -5.5));
 
     // ---- ROBOT bawaan ----
     this.units = POS.robot.map((p, i) => {
@@ -749,7 +447,7 @@ AFRAME.registerComponent('loto', {
     });
     const qc = cv(128, 128), qx = qc.getContext('2d'); qx.fillStyle = '#ffb020'; qx.beginPath(); qx.arc(64, 64, 58, 0, 7); qx.fill();
     qx.fillStyle = '#16202b'; qx.font = 'bold 84px Arial'; qx.textAlign = 'center'; qx.fillText('?', 64, 94);
-    this.marker = new T.Mesh(new T.PlaneGeometry(.35, .35), new T.MeshBasicMaterial({map: tex(qc), transparent: true, depthTest: false, toneMapped: false}));
+    this.marker = new T.Mesh(new T.PlaneGeometry(.35, .35), new T.MeshBasicMaterial({map: tex(qc), transparent: true, depthTest: false}));
     this.marker.renderOrder = 5; this.world.add(this.marker);
     this.placeHitter();
   },
@@ -757,7 +455,7 @@ AFRAME.registerComponent('loto', {
   /* ============ UI ============ */
   buildUI(){
     this.pc = cv(1024, 1000); this.pt = tex(this.pc);
-    this.panel = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({map: this.pt, transparent: true, toneMapped: false}));
+    this.panel = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({map: this.pt, transparent: true}));
     this.panelEl = document.getElementById('panel'); this.panelEl.setObject3D('mesh', this.panel);
     this.btns = [document.getElementById('b0'), document.getElementById('b1')];
     this.btns.forEach((b, i) => {
@@ -766,10 +464,10 @@ AFRAME.registerComponent('loto', {
       b.addEventListener('mouseleave', () => { this.hover = -1; this.draw(); });
     });
     this.bc = cv(900, 260); this.bt = tex(this.bc);
-    this.bubble = new T.Mesh(new T.PlaneGeometry(.9, .26), new T.MeshBasicMaterial({map: this.bt, transparent: true, depthTest: false, toneMapped: false}));
-    this.bubble.renderOrder = 997; this.bubble.position.set(0, .2, -.9); this.cam.object3D.add(this.bubble);
+    this.bubble = new T.Mesh(new T.PlaneGeometry(.9, .26), new T.MeshBasicMaterial({map: this.bt, transparent: true, depthTest: false}));
+    this.bubble.renderOrder = 997; this.bubble.position.set(0, .22, -.9); this.cam.object3D.add(this.bubble);
     this.oc = cv(512, 512); this.ot = tex(this.oc);
-    this.overlay = new T.Mesh(new T.PlaneGeometry(1.1, 1.1), new T.MeshBasicMaterial({map: this.ot, transparent: true, depthTest: false, toneMapped: false}));
+    this.overlay = new T.Mesh(new T.PlaneGeometry(1.1, 1.1), new T.MeshBasicMaterial({map: this.ot, transparent: true, depthTest: false}));
     this.overlay.renderOrder = 998; this.overlay.position.z = -.35; this.cam.object3D.add(this.overlay);
     this.fadeM = new T.MeshBasicMaterial({color: '#000', transparent: true, opacity: 0, side: T.BackSide, depthTest: false});
     const f = new T.Mesh(new T.SphereGeometry(.3, 12, 8), this.fadeM); f.renderOrder = 999; this.cam.object3D.add(f);
@@ -793,8 +491,8 @@ AFRAME.registerComponent('loto', {
   laser(on){ document.querySelectorAll('.ctrl').forEach(c => c.setAttribute('raycaster', 'showLine', on)); },
   think(t){
     const x = this.bc.getContext('2d'); x.clearRect(0, 0, 900, 260);
-    x.fillStyle = 'rgba(255,255,255,.93)'; rr(x, 10, 10, 880, 240, 40); x.fill();
-    x.fillStyle = '#16202b'; x.font = 'italic bold 44px Segoe UI, Arial'; x.textAlign = 'center';
+    x.fillStyle = 'rgba(255,255,255,.95)'; rr(x, 10, 10, 880, 240, 40); x.fill();
+    x.fillStyle = '#16202b'; x.font = 'italic bold 46px Segoe UI, Arial'; x.textAlign = 'center';
     t.split('\n').forEach((l, i, a) => x.fillText(l, 450, 130 - (a.length - 1) * 30 + i * 60 + 14));
     this.bt.needsUpdate = true; this.bubble.visible = true;
   },
@@ -822,84 +520,6 @@ AFRAME.registerComponent('loto', {
     this.ot.needsUpdate = true;
   },
 
-  /* ============ TANGAN ============ */
-  buildHands(){
-    this.fpMode = 'pending';
-    const ctrls = {}; document.querySelectorAll('.ctrl').forEach(c => { ctrls[c.getAttribute('data-hand')] = c; });
-    this.hands = [-1, 1].map(side => {
-      const fb = makeFallbackHand(side); fb.visible = false; this.el.object3D.add(fb);
-      return {side: side, fb: fb, ctrl: ctrls[side < 0 ? 'left' : 'right'], pos: new T.Vector3(), quat: new T.Quaternion(),
-              curl: .3, thumb: .25, index: .3, init: false, on: true};
-    });
-  },
-  handPoseDesktop(h, ts, out){
-    const s = h.side, st = this.state;
-    let p = [s * .2, -.44, -.32], r = [-.3, -s * .12, -s * .35], c = .35, th = .3, ix = .35;
-    const point = () => { if (s > 0){ p = [.14, -.27, -.46]; r = [.1, .1, -.3]; c = .9; th = .7; ix = 0; } };
-    if (st === 'intro' || st === 'eval' || st === 'decide') point();
-    if (st === 'gate' && s > 0){ const k = this.doorOpen; p = [.1, -.3, -.42 - .12 * k]; r = [.2, .15, -.1]; c = .15; th = .2; ix = .1; }
-    if (st === 'cekLantai' && s > 0){ p = [.16, -.36, -.4]; r = [-.6, .1, -.4]; }
-    if (st === 'cekConv' || st === 'cekRobot') point();
-    if (st === 'hit'){ p = [s * .15, -.2, -.36]; r = [1.2, -s * .2, -s * .1]; c = .05; th = .05; ix = .05; }
-    const walk = ['walk', 'enter', 'jalan2'].includes(st) ? 1 : 0;
-    p[1] += Math.sin(ts * 1.6) * .004 + walk * Math.abs(Math.sin(ts * 6.5 + (s > 0 ? 0 : 1.57))) * .012;
-    p[2] += walk * Math.sin(ts * 6.5 + (s > 0 ? 0 : 3.14)) * .01;
-    out.pos.set(p[0], p[1], p[2]).applyQuaternion(_cq).add(_cp);
-    _qe.setFromEuler(_e.set(r[0], r[1], r[2])); out.quat.copy(_cq).multiply(_qe);
-    out.c = c; out.t = th; out.i = ix;
-  },
-  handPoseVR(h, out){
-    const c = h.ctrl;
-    c.object3D.getWorldPosition(out.pos); c.object3D.getWorldQuaternion(out.quat);
-    _qe.setFromEuler(_e.set(-.55, 0, -h.side * 1.15)); out.quat.multiply(_qe);
-    out.pos.add(new T.Vector3(0, -.015, .02).applyQuaternion(out.quat));
-    const grip = c._grip ? 1 : 0, trig = c._trig ? 1 : 0;
-    out.c = .3 + .6 * grip; out.t = .25 + .5 * Math.max(grip, trig); out.i = .3 + .6 * Math.max(trig, grip * .9);
-  },
-  updateHands(dt, ts){
-    if (this.fpMode === 'pending') return;
-    const inVR = this.el.is('vr-mode');
-    this.cam.object3D.getWorldPosition(_cp); this.cam.object3D.getWorldQuaternion(_cq);
-    const out = {pos: new T.Vector3(), quat: new T.Quaternion(), c: 0, t: 0, i: 0};
-    this.hands.forEach(h => {
-      h.on = true;
-      if (inVR){ if (!h.ctrl || !h.ctrl._connected){ h.on = false; h.init = false; return; } this.handPoseVR(h, out); }
-      else this.handPoseDesktop(h, ts, out);
-      const k = inVR ? 1 : (h.init ? 1 - Math.exp(-dt * 10) : 1);
-      h.pos.lerp(out.pos, k); h.quat.slerp(out.quat, k);
-      const kc = 1 - Math.exp(-dt * 12);
-      h.curl += (out.c - h.curl) * kc; h.thumb += (out.t - h.thumb) * kc; h.index += (out.i - h.index) * kc;
-      h.init = true;
-    });
-    const hidden = this.fadeM.opacity > .8 || this.state === 'fall' || this.state === 'blood';
-    if (this.fpMode === 'glb') this.poseFPArms(hidden);
-    else this.hands.forEach(h => { h.fb.visible = h.on && !hidden; h.fb.position.copy(h.pos); h.fb.quaternion.copy(h.quat); h.fb.userData.set(h.curl); });
-  },
-  poseFPArms(hidden){
-    const fp = this.fp, R = fp.rig;
-    fp.root.visible = !hidden; if (hidden) return;
-    _e.setFromQuaternion(_cq, 'YXZ'); const yaw = _e.y;
-    const fwd = new T.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), right = new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-    const sh = _cp.clone().add(new T.Vector3(0, -(HCFG.turunBahu || .22), 0)).addScaledVector(fwd, -.05);
-    fp.root.rotation.set(0, yaw, 0);
-    fp.root.position.copy(sh).sub(R.shoulderMid.clone().applyAxisAngle(new T.Vector3(0, 1, 0), yaw));
-    R.bones.forEach((b, i) => b.quaternion.copy(R.rest[i]));
-    fp.root.updateMatrixWorld(true);
-    this.hands.forEach(h => {
-      const S = R.sides[h.side];
-      let q = h.quat, palmC = h.pos;
-      if (!h.on){
-        const sp = S.A.getWorldPosition(new T.Vector3());
-        palmC = sp.add(new T.Vector3(0, -(S.L1 + S.L2) * .9, 0)).addScaledVector(fwd, .1);
-        q = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 0, -1), new T.Vector3(0, -1, 0));
-      }
-      const fingerDir = new T.Vector3(0, 0, -1).applyQuaternion(q), palm = new T.Vector3(0, -1, 0).applyQuaternion(q);
-      const wrist = palmC.clone().addScaledVector(fingerDir, -.075);
-      const pole = new T.Vector3(0, -1, 0).addScaledVector(right, h.side * .8).addScaledVector(fwd, -.2);
-      solveArm(S, wrist, pole, fingerDir, palm, h.curl * R.bend, h.thumb * R.bend, h.index * R.bend);
-    });
-  },
-
   /* ============ ALUR ============ */
   reset(){
     this.state = 'intro'; this.t = 0; this.flags = {}; this.doorOpen = 0; this.setDoor(0);
@@ -907,11 +527,11 @@ AFRAME.registerComponent('loto', {
     const lc = this.cam.components['look-controls']; if (lc && lc.yawObject && !this.el.is('vr-mode')){ lc.yawObject.rotation.y = 0; lc.pitchObject.rotation.x = 0; }
     this.marker.visible = false; this.bubble.visible = false;
     this.fadeM.opacity = 0; this.drips = []; this.splats = []; this.blood(0, 0);
-    this.lampMats.forEach(m => m.emissiveIntensity = 1.3);
+    this.lampMats.forEach(m => m.emissiveIntensity = 1.2);
     this.placePanel();
     this.setPanel({tag: 'SIMULASI K3 VR  •  MODUL 02', title: 'LOTO – Robot Cell', blocks: [
       {head: 'SKENARIO', lines: ['Anda operator di area robot cell. Semua equipment beroperasi: conveyor, robot arm, dan lainnya.', 'Tiba-tiba terdengar bunyi aneh dari dalam fence.']},
-      {head: 'KONTROL', bullet: true, lines: ['VR: arahkan laser ke tombol, tekan TRIGGER. Tahan TRIGGER / GRIP untuk mendorong pintu.', 'Laptop: klik tombol. Tahan klik mouse / SPASI untuk mendorong pintu.']},
+      {head: 'KONTROL', bullet: true, lines: ['VR: arahkan laser ke tombol, tekan TRIGGER. Tahan TRIGGER / GRIP untuk menarik pintu.', 'Laptop: klik tombol. Tahan klik mouse / SPASI untuk menarik pintu.']},
       {head: 'PERHATIAN', color: '#ff5a4f', bullet: true, lines: ['Berisi adegan kecelakaan dengan efek darah. Lepas headset jika tidak nyaman.']}
     ], buttons: [{label: 'MULAI'}, {label: 'HOME', alt: true}]}, 1000);
   },
@@ -935,7 +555,6 @@ AFRAME.registerComponent('loto', {
           pit = pitch !== undefined ? pitch : Math.atan2(d.y, Math.hypot(d.x, d.z));
     lc.yawObject.rotation.y = angLerp(lc.yawObject.rotation.y, yaw, k); lc.pitchObject.rotation.x += (pit - lc.pitchObject.rotation.x) * k;
   },
-  go(state, thought){ this.state = state; this.t = 0; if (thought) this.think(thought); else this.bubble.visible = false; },
 
   tick(time, dms){
     const dt = Math.min(dms || 16, 50) / 1000, ts = time / 1000; this.t += dt;
@@ -951,15 +570,12 @@ AFRAME.registerComponent('loto', {
       u.cur = [u.face + Math.sin(s) * .9, .35 * Math.sin(s * 2), .4 * Math.sin(s * 2 + 1), s * 2];
       u.pose(u.cur[0], u.cur[1], u.cur[2], u.cur[3]);
     });
-    const insideStates = ['listen', 'decide', 'walk', 'gate', 'enter', 'cekLantai', 'jalan2', 'cekConv', 'cekRobot'];
-    if (insideStates.includes(this.state)){
-      const near = ['cekConv', 'cekRobot'].includes(this.state) ? 1.6 : 1;
-      this.clk = (this.clk || 0) - dt; if (this.clk <= 0){ SND.clank(near); this.clk = 1.6 + Math.random(); }
-      this.marker.visible = !['cekConv', 'cekRobot'].includes(this.state);
-      this.marker.scale.setScalar(1 + .15 * Math.sin(ts * 8));
+    if (['listen', 'decide', 'walk', 'gate', 'enter', 'inspect'].includes(this.state)){
+      this.clk = (this.clk || 0) - dt; if (this.clk <= 0){ SND.clank(); this.clk = 1.6 + Math.random(); }
+      this.marker.visible = true; this.marker.scale.setScalar(1 + .15 * Math.sin(ts * 8));
       const cp = new T.Vector3(); this.cam.object3D.getWorldPosition(cp); this.marker.lookAt(cp);
     }
-    const R = this.rig.object3D, robotHead = this.hitter.root.position.clone().add(new T.Vector3(0, 1.5, 0));
+    const R = this.rig.object3D;
 
     if (this.state === 'listen'){
       this.aim(NOISE, .04);
@@ -975,41 +591,23 @@ AFRAME.registerComponent('loto', {
     if (this.state === 'walk'){
       const k = eio(cl(this.t / 2.4)); R.position.lerpVectors(this.from, P_GATE, k);
       this.aim(DOOR_C.clone().setY(1.1), .08);
-      if (k >= 1) this.go('gate', 'Dorong pintu fence:\nTAHAN trigger / klik / SPASI');
+      if (k >= 1){ this.state = 'gate'; this.t = 0; this.think('Tarik handle pintu:\nTAHAN trigger / klik / SPASI'); }
     }
     if (this.state === 'gate'){
       this.aim(DOOR_C.clone().setY(1.0), .06);
-      if (this.holding()){ const before = this.doorOpen; this.doorOpen = Math.min(1, this.doorOpen + dt / 1.4); if (before === 0) SND.creak(); }
+      if (this.holding()){ const before = this.doorOpen; this.doorOpen = Math.min(1, this.doorOpen + dt / 1.2); if (before === 0) SND.creak(); }
       this.setDoor(this.doorOpen);
-      if (this.doorOpen >= 1) this.go('enter');
+      if (this.doorOpen >= 1){ this.state = 'enter'; this.t = 0; this.bubble.visible = false; }
     }
     if (this.state === 'enter'){
-      const k = eio(cl(this.t / 2.6)); R.position.lerpVectors(P_GATE, P_IN, k);
-      if (Math.floor(this.t * 2.5) !== this.flags.st){ this.flags.st = Math.floor(this.t * 2.5); SND.step(); }
-      this.aim(FLOOR_T.clone().setY(.8), .05);
-      if (k >= 1) this.go('cekLantai', '"Ada yang jatuh ke lantai?\n...baut? serpihan?"');
+      const k = eio(cl(this.t / 2.2)); R.position.lerpVectors(P_GATE, P_IN, k);
+      this.aim(NOISE, .06);
+      if (k >= 1){ this.state = 'inspect'; this.t = 0; this.think('"Hmm... dari sini bunyinya?"'); }
     }
-    if (this.state === 'cekLantai'){
-      this.aim(FLOOR_T, .05, -1.05);
-      if (this.t > 2.4 && !this.flags.l2){ this.flags.l2 = 1; this.think('"Lantai bersih...\nbukan dari sini."'); }
-      if (this.t > 4.2){ this.go('jalan2'); this.from = R.position.clone(); }
-    }
-    if (this.state === 'jalan2'){
-      const k = eio(cl(this.t / 1.8)); R.position.lerpVectors(this.from, P_CONV, k);
-      if (Math.floor(this.t * 2.5) !== this.flags.st){ this.flags.st = Math.floor(this.t * 2.5); SND.step(); }
-      this.aim(NOISE, .05);
-      if (k >= 1) this.go('cekConv', '"Roller conveyor...\nmasih jalan normal?"');
-    }
-    if (this.state === 'cekConv'){
-      const sweep = NOISE.clone().add(new T.Vector3(OUT.z, 0, -OUT.x).multiplyScalar(Math.sin(this.t * .9) * .9));
-      this.aim(sweep, .05, -.55);
-      if (this.t > 2.6 && !this.flags.c2){ this.flags.c2 = 1; this.think('"Bunyinya makin keras...\nsepertinya dari robot."'); }
-      if (this.t > 4.8) this.go('cekRobot', '"Gripper robot ini\nyang bermasalah?"');
-    }
-    if (this.state === 'cekRobot'){
-      this.aim(robotHead, .05);
-      if (this.t > 3.6){
-        this.go('hit'); SND.servo();
+    if (this.state === 'inspect'){
+      this.aim(NOISE, .06, -.5);
+      if (this.t > 2.6){
+        this.state = 'hit'; this.t = 0; this.bubble.visible = false; SND.servo();
         const hb = this.hitter, d = R.position.clone().sub(hb.root.position);
         this.hitFrom = (hb.cur || [hb.face, 0, 0, 0]).slice(); this.hitTo = [Math.atan2(d.x, d.z), .9, -.75, this.hitFrom[3]];
       }
@@ -1017,7 +615,7 @@ AFRAME.registerComponent('loto', {
     if (this.state === 'hit'){
       const hb = this.hitter, k = cl(this.t / .55), e = k * k, f = this.hitFrom, g = this.hitTo;
       hb.pose(angLerp(f[0], g[0], e), f[1] + (g[1] - f[1]) * e, f[2] + (g[2] - f[2]) * e, f[3]);
-      this.aim(robotHead, .25);
+      this.aim(hb.root.position.clone().add(new T.Vector3(0, 1.5, 0)), .25);
       if (k >= 1){
         this.state = 'fall'; this.t = 0; SND.hit();
         this.fallDir = R.position.clone().sub(hb.root.position).setY(0).normalize();
@@ -1058,7 +656,6 @@ AFRAME.registerComponent('loto', {
       }
     }
     if (this.state === 'eval' && this.fadeM.opacity > 0) this.fadeM.opacity = Math.max(0, this.fadeM.opacity - dt * 1.2);
-    this.updateHands(dt, ts);
   }
 });
 </script>
@@ -1068,15 +665,18 @@ AFRAME.registerComponent('loto', {
 <div id="aset"></div>
 <a id="home" href="index.html">← Home</a>
 <a-scene loto
-  renderer="antialias: true; colorManagement: true; foveationLevel: 1; toneMapping: ACESFilmic; exposure: 0.75"
-  background="color: #23272b" fog="type: linear; color: #2c3135; near: 9; far: 30"
+  renderer="antialias: true; colorManagement: true; foveationLevel: 1"
+  background="color: #6f777b" fog="type: linear; color: #7b8387; near: 14; far: 40"
   cursor="rayOrigin: mouse" raycaster="objects: .clickable; far: 20"
   webxr="optionalFeatures: local-floor"
   loading-screen="dotsColor: #f2b705; backgroundColor: #0e1b2a">
+  <a-entity light="type: hemisphere; color: #ffffff; groundColor: #5a6266; intensity: 0.95"></a-entity>
+  <a-entity light="type: directional; intensity: 0.6" position="-3 9 5"></a-entity>
+  <a-entity light="type: ambient; intensity: 0.25"></a-entity>
   <a-entity id="rig">
     <a-entity id="cam" camera="near: 0.03" look-controls="pointerLockEnabled: false" wasd-controls="enabled: false" position="0 1.65 0"></a-entity>
-    <a-entity class="ctrl" data-hand="right" laser-controls="hand: right; model: false" raycaster="objects: .clickable; far: 20; lineColor: #f2b705"></a-entity>
-    <a-entity class="ctrl" data-hand="left"  laser-controls="hand: left; model: false"  raycaster="objects: .clickable; far: 20; lineColor: #f2b705"></a-entity>
+    <a-entity class="ctrl" laser-controls="hand: right" raycaster="objects: .clickable; far: 20; lineColor: #f2b705"></a-entity>
+    <a-entity class="ctrl" laser-controls="hand: left"  raycaster="objects: .clickable; far: 20; lineColor: #f2b705"></a-entity>
   </a-entity>
   <a-entity id="panel">
     <a-plane id="b0" material="transparent: true; opacity: 0.001; depthWrite: false"></a-plane>
