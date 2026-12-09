@@ -45,6 +45,8 @@ window.ASET = {
   fence:    { file: 'models/fence.glb', skala: 'otomatis', posisi: [0, 0, -6.0], rotasiY: 0,
               pintu: 'Pintu_1', bukaKe: 'dalam', sudutBuka: 100, gayaKeren: false,
               sisiOperator: 'panel',
+              // geserMulai: [kanan/kiri, maju/mundur] meter, geser titik awal operator jika perlu
+              geserMulai: [0, 0],
               lampuHijau: 'Lampu_Hijau', panelLOTO: 'Panel_LOTO' },
 
   conveyor: { file: 'models/conveyor.glb', panjang: 0, skala: 1, posisi: [0, 0, -5.5], rotasiY: 0 },
@@ -411,7 +413,8 @@ function diag(line){ const d = document.getElementById('diag'); if (!d) return; 
 function prepFence(scene, cfg){
   scene.updateMatrixWorld(true);
   const items = [];
-  scene.traverse(o => { if (o.isMesh){ const b = new T.Box3().setFromObject(o); if (!b.isEmpty()) items.push({o: o, b: b, c: b.getCenter(new T.Vector3()), s: b.getSize(new T.Vector3())}); } });
+  const prot = new Set(); [cfg.panelLOTO, cfg.pintu].forEach(nm => { const n = findNode(scene, nm); if (n) n.traverse(x => prot.add(x)); });
+  scene.traverse(o => { if (o.isMesh && !prot.has(o)){ const b = new T.Box3().setFromObject(o, true); if (!b.isEmpty()) items.push({o: o, b: b, c: b.getCenter(new T.Vector3()), s: b.getSize(new T.Vector3())}); } });
   if (!items.length) return {scale: 1, hidden: 0};
   const med = k => { const a = items.map(i => i.c[k]).sort((x, y) => x - y); return a[a.length >> 1]; };
   const m = new T.Vector3(med('x'), med('y'), med('z'));
@@ -420,7 +423,7 @@ function prepFence(scene, cfg){
   let hidden = [];
   items.forEach(i => {
     const tooFar = i.c.distanceTo(m) > d90 * 3 + 1e-6;
-    const tooBig = Math.max(i.s.x, i.s.y, i.s.z) > d90 * 6;
+    const tooBig = Math.max(i.s.x, i.s.y, i.s.z) > d90 * 8 && i.c.distanceTo(m) > d90;
     if (tooFar || tooBig){ i.o.visible = false; hidden.push((i.o.name || 'tanpa nama') + ' (' + Math.max(i.s.x, i.s.y, i.s.z).toFixed(1) + ')'); }
   });
   const box = new T.Box3(); items.forEach(i => { if (i.o.visible) box.union(i.b); });
@@ -516,7 +519,7 @@ AFRAME.registerComponent('loto', {
   placeModel(scene, cfg, target){
     const g = new T.Group(); g.add(scene);
     scene.rotation.y = (cfg.rotasiY || 0) * Math.PI / 180; scene.updateMatrixWorld(true);
-    const vbox = o => { const bb = new T.Box3(); o.updateMatrixWorld(true); o.traverse(m => { if (m.isMesh && m.visible){ let p = m, ok = true; while (p){ if (!p.visible){ ok = false; break; } p = p.parent; } if (ok) bb.union(new T.Box3().setFromObject(m)); } }); return bb.isEmpty() ? new T.Box3().setFromObject(o) : bb; };
+    const vbox = o => { const bb = new T.Box3(); o.updateMatrixWorld(true); o.traverse(m => { if (m.isMesh && m.visible){ let p = m, ok = true; while (p){ if (!p.visible){ ok = false; break; } p = p.parent; } if (ok) bb.union(new T.Box3().setFromObject(m, true)); } }); return bb.isEmpty() ? new T.Box3().setFromObject(o) : bb; };
     let b = vbox(scene), sz = new T.Vector3(); b.getSize(sz);
     const s = target ? target / Math.max(sz.x, 1e-6) : (typeof cfg.skala === 'number' ? cfg.skala : 1);
     scene.scale.multiplyScalar(s); scene.updateMatrixWorld(true);
@@ -545,7 +548,7 @@ AFRAME.registerComponent('loto', {
       window.showErr('Objek "' + (F.pintu || 'Pintu_1') + '" tidak ditemukan di fence.glb', 'Pastikan nama objek daun pintu sama persis, lalu export ulang.');
       return; }
     scene.updateMatrixWorld(true);
-    const db = new T.Box3().setFromObject(d), dc = new T.Vector3(); db.getCenter(dc);
+    const db = new T.Box3().setFromObject(d, true), dc = new T.Vector3(); db.getCenter(dc);
     const ds = new T.Vector3(); db.getSize(ds);
     const fam0 = new Set(); d.traverse(x => fam0.add(x));
 
@@ -555,7 +558,7 @@ AFRAME.registerComponent('loto', {
     if (Math.abs(o.x) > Math.abs(o.z)) OUT.set(Math.sign(o.x) || 1, 0, 0); else OUT.set(0, 0, Math.sign(o.z) || 1);
     const sisi = (F.sisiOperator || 'otomatis').toLowerCase();
     if (sisi === 'panel' && pnl){
-      const pc = new T.Box3().setFromObject(pnl).getCenter(new T.Vector3()).sub(dc);
+      const pc = new T.Box3().setFromObject(pnl, true).getCenter(new T.Vector3()).sub(dc);
       if (Math.abs(OUT.x) > .5) OUT.set(Math.sign(pc.x) || OUT.x, 0, 0); else OUT.set(0, 0, Math.sign(pc.z) || OUT.z);
     }
     else if (sisi === 'balik') OUT.negate();
@@ -566,7 +569,7 @@ AFRAME.registerComponent('loto', {
     DOOR_C.set(dc.x, 0, dc.z);
     computePath();
     // pastikan titik berdiri tidak berada di dalam objek (panel, bollard, dll.)
-    const solids = []; scene.traverse(x => { if (x.isMesh && x.visible && !fam0.has(x)) solids.push(new T.Box3().setFromObject(x).expandByScalar(.35)); });
+    const solids = []; scene.traverse(x => { if (x.isMesh && x.visible && !fam0.has(x)) solids.push(new T.Box3().setFromObject(x, true).expandByScalar(.35)); });
     const blocked = p => solids.some(b => b.containsPoint(new T.Vector3(p.x, 1.0, p.z)));
     const lat = new T.Vector3(OUT.z, 0, -OUT.x);
     const tryFree = (pt, base, dist) => {
@@ -578,7 +581,11 @@ AFRAME.registerComponent('loto', {
       }
       return false;
     };
-    tryFree(P_START, DOOR_C, 3.2); tryFree(P_GATE, DOOR_C, 1.25);
+    if (!tryFree(P_START, DOOR_C, 3.2)){ P_START.copy(DOOR_C).addScaledVector(OUT, 3.2).setY(0); }
+    if (!tryFree(P_GATE, DOOR_C, 1.25)){ P_GATE.copy(DOOR_C).addScaledVector(OUT, 1.25).setY(0); }
+    const G = (A.fence && A.fence.geserMulai) || [0, 0];
+    P_START.addScaledVector(lat, G[0]).addScaledVector(OUT, G[1]);
+    diag('MULAI: ' + P_START.x.toFixed(2) + ', ' + P_START.z.toFixed(2) + ' | pintu ' + DOOR_C.x.toFixed(2) + ', ' + DOOR_C.z.toFixed(2) + (pnl ? ' | panel ' + new T.Box3().setFromObject(pnl, true).getCenter(new T.Vector3()).toArray().map(v => v.toFixed(2)).join(', ') : ''));
     // perbesar gudang jika fence besar
     const fs = new T.Vector3(); fenceBox.getSize(fs); const fcen = new T.Vector3(); fenceBox.getCenter(fcen);
     const need = Math.max(fs.x, fs.z) / 2 + 8;
