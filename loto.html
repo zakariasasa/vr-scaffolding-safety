@@ -13,6 +13,23 @@
   #aset{position:fixed;left:14px;top:14px;z-index:40;display:flex;flex-wrap:wrap;gap:5px;max-width:520px}
   #aset span{font-size:11px;padding:4px 8px;border-radius:10px;background:rgba(13,26,40,.85);color:#9fb2c6}
   #aset span.ok{background:#1f6b43;color:#d8ffe8}
+  body.noinfo #aset, body.noinfo #diag{display:none !important}
+  body.loading .a-enter-vr, body.loading #home{display:none !important}
+  #loading{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;color:#fff;
+           background:radial-gradient(900px 500px at 70% 0%,#2a4664 0%,transparent 60%),linear-gradient(160deg,#0b1622,#122336 55%,#0d1a28);
+           transition:opacity .6s}
+  #loading.hide{opacity:0;pointer-events:none}
+  #loading .card{width:min(440px,86vw);text-align:center}
+  #loading .logo{width:62px;height:62px;margin:0 auto 18px;border-radius:16px;background:#f2b705;color:#13202c;
+                 display:grid;place-items:center;font-weight:800;font-size:22px;animation:pulse 1.6s ease-in-out infinite}
+  @keyframes pulse{50%{transform:scale(1.08);box-shadow:0 0 0 12px rgba(242,183,5,.12)}}
+  #loading small{display:block;letter-spacing:2px;color:#9fb2c6;font-size:11px}
+  #loading h2{margin:6px 0 4px;font-size:24px}
+  #loading p{margin:0 0 18px;color:#b8c7d6;font-size:13.5px}
+  #loading .bar{height:10px;background:#1d3550;border-radius:6px;overflow:hidden}
+  #loading .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#f2b705,#ff7a1a);transition:width .25s}
+  #loading .row{display:flex;justify-content:space-between;margin-top:8px;font-size:12px;color:#9fb2c6}
+  #loading .tip{margin-top:22px;font-size:12.5px;color:#cfe0f0;background:#13263a;border:1px solid #213a54;border-radius:10px;padding:10px 12px;line-height:1.5}
   #diag{position:fixed;right:14px;top:14px;z-index:40;max-width:360px;background:rgba(13,26,40,.88);color:#cfe0f0;
         font:12px/1.5 Consolas,monospace;padding:10px 12px;border-radius:10px;border:1px solid #2c4058;white-space:pre-wrap;display:none}
 </style>
@@ -53,15 +70,24 @@ window.ASET = {
 
   conveyor: { file: 'models/conveyor.glb', panjang: 0, skala: 1, posisi: [0, 0, -5.5], rotasiY: 0 },
 
-  robot:    { file: 'models/robot.glb', tinggi: 2.2, depan: 0,
-              sendi: ['', '', ''], sumbu: ['y', 'x', 'x'], balik: 1 },
+  // ROBOT ARM (satu file, dipakai untuk 4 robot)
+  //   tinggi : tinggi robot + pedestal (meter)
+  //   depan  : arah lengan robot saat diam (derajat). Robot Bapak menjulur ke -X Blender -> 90
+  //   sendi  : nama Empty sendi di Blender [putar dasar, bahu, siku]
+  //   sumbu  : sumbu putar tiap sendi. Lengan menjulur di sumbu X Blender -> ['y', 'z', 'z']
+  //   balik  : 1 atau -1 (ubah ke -1 jika lengan menekuk ke arah yang salah)
+  robot:    { file: 'models/robot.glb', tinggi: 2.4, depan: 90,
+              sendi: ['J1', 'J2', 'J3'], sumbu: ['y', 'z', 'z'], balik: 1 },
 
   // TANGAN operator (lengan diambil dari pekerja.glb, sama seperti modul scaffolding)
   pekerja:  { file: 'models/pekerja.glb', tinggi: 1.75 },
 
   // SUASANA: kecerahan 0.4 (gelap) - 1.0 (terang). bayangan false jika Quest berat
   kecerahan: 0.9,
-  bayangan: true
+  bayangan: true,
+
+  // Info pengecekan aset (pojok kiri & kanan atas). true = tampilkan, false = sembunyikan
+  tampilInfo: false
 };
 window.TANGAN = { arahTekuk: 1, turunBahu: 0.22 };
 window.POSISI = { robot: [[-2.6, -4.3], [3.05, -4.3], [-1.2, -7.4], [2.0, -7.4]] };
@@ -408,10 +434,10 @@ function drawPanel(c, p, hover){
 }
 
 const _cp = new T.Vector3(), _cq = new T.Quaternion(), _e = new T.Euler(), _qe = new T.Quaternion();
+if (!A.tampilInfo) document.addEventListener('DOMContentLoaded', () => document.body.classList.add('noinfo'));
 
 function diag(line){ const d = document.getElementById('diag'); if (!d) return; d.style.display = 'block'; d.textContent += line + '\n'; console.log('[DIAG] ' + line); }
 
-/* fence: buang objek "nyasar" (jauh dari kelompok utama) & deteksi satuan */
 function prepFence(scene, cfg){
   scene.updateMatrixWorld(true);
   const items = [];
@@ -453,6 +479,7 @@ AFRAME.registerComponent('loto', {
     this.placeProps();
     this.reset();
     this.loadAssets();
+    setTimeout(() => this.finishLoading(), 60000);      // batas maksimal 60 detik
   },
 
   /* ============ SUASANA REDUP + PANTULAN + BAYANGAN ============ */
@@ -500,6 +527,37 @@ AFRAME.registerComponent('loto', {
   },
   holding(){ let h = this.keyHold || this.mouseHold; document.querySelectorAll('.ctrl').forEach(c => { if (c._hold) h = true; }); return h; },
 
+  /* ============ LAYAR LOADING ============ */
+  track(name){
+    if (!this.ld) this.ld = {items: {}, t0: performance.now()};
+    const L = this.ld; L.items[name] = 0; this.ldUpdate(name);
+    return {
+      prog: p => { L.items[name] = Math.min(.98, Math.max(L.items[name], p)); this.ldUpdate(name); },
+      done: () => { L.items[name] = 1; this.ldUpdate(name); this.ldCheck(); }
+    };
+  },
+  ldUpdate(name){
+    const v = Object.values(this.ld.items), pct = v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 100) : 0;
+    const bar = document.getElementById('ldBar'), tp = document.getElementById('ldPct'), it = document.getElementById('ldItem');
+    if (bar) bar.style.width = pct + '%'; if (tp) tp.textContent = pct + '%';
+    if (it && name) it.textContent = 'Memuat ' + name.replace(/ #\d+$/, '') + '…';
+  },
+  ldCheck(){
+    if (this.ready || !this.ld) return;
+    if (Object.values(this.ld.items).some(v => v < 1)) return;
+    const wait = Math.max(0, 1500 - (performance.now() - this.ld.t0));
+    clearTimeout(this._ldT); this._ldT = setTimeout(() => this.finishLoading(), wait + 400);
+  },
+  finishLoading(){
+    if (this.ready) return;
+    this.ready = true;
+    const it = document.getElementById('ldItem'); if (it) it.textContent = 'Siap';
+    const ov = document.getElementById('loading'); if (ov) ov.classList.add('hide');
+    document.body.classList.remove('loading');
+    setTimeout(() => { if (ov) ov.style.display = 'none'; }, 700);
+    this.reset();
+  },
+
   /* ============ PEMUAT ASET ============ */
   status(name, ok){
     this._st = this._st || {}; this._st[name] = ok;
@@ -510,19 +568,22 @@ AFRAME.registerComponent('loto', {
   glb(cfg, name, done, fail){
     if (!cfg || !cfg.file){ if (fail) fail(); return; }
     if (!this._gl) this._gl = new T.GLTFLoader();
+    const tr = this.track(name);
     this._gl.load(cfg.file, g => {
       try { done(g); this.status(name, true); }
       catch(e){ console.error(e); this.status(name, false); if (fail) fail(); window.showErr(name + ' gagal dipasang', e.message + '<br>Simulasi memakai objek bawaan.'); }
-    }, undefined, () => { this.status(name, false); if (fail) fail(); });
+      tr.done();
+    }, x => { if (x && x.total) tr.prog(x.loaded / x.total); }, () => { this.status(name, false); if (fail) fail(); tr.done(); });
   },
   texture(cfg, name, done){
     if (!cfg || !cfg.file) return;
+    const tr = this.track(name);
     new T.TextureLoader().load(cfg.file, t => {
       if ('colorSpace' in t) t.colorSpace = T.SRGBColorSpace;
       t.anisotropy = 8; t.wrapS = t.wrapT = T.RepeatWrapping;
       if (cfg.ulang) t.repeat.set(cfg.ulang[0] || 1, cfg.ulang[1] || 1);
-      done(t); this.status(name, true);
-    }, undefined, () => this.status(name, false));
+      done(t); this.status(name, true); tr.done();
+    }, undefined, () => { this.status(name, false); tr.done(); });
   },
   placeModel(scene, cfg, target){
     const g = new T.Group(); g.add(scene);
@@ -581,7 +642,6 @@ AFRAME.registerComponent('loto', {
     else if (sisi === 'kiri') OUT.set(-1, 0, 0);
     DOOR_C.set(dc.x, 0, dc.z);
     computePath();
-    // pastikan titik berdiri tidak berada di dalam objek (panel, bollard, dll.)
     const solids = []; scene.traverse(x => { if (x.isMesh && x.visible && !fam0.has(x)) solids.push(new T.Box3().setFromObject(x, true).expandByScalar(.35)); });
     const blocked = p => solids.some(b => b.containsPoint(new T.Vector3(p.x, 1.0, p.z)));
     const lat = new T.Vector3(OUT.z, 0, -OUT.x);
@@ -601,7 +661,6 @@ AFRAME.registerComponent('loto', {
     const sp = findNode(scene, 'Spawn_Operator');
     if (sp){ const v = sp.getWorldPosition(new T.Vector3()); P_START.set(v.x, 0, v.z); diag('Spawn_Operator dipakai'); }
     diag('MULAI: ' + P_START.x.toFixed(2) + ', ' + P_START.z.toFixed(2) + ' | pintu ' + DOOR_C.x.toFixed(2) + ', ' + DOOR_C.z.toFixed(2) + (pnl ? ' | panel ' + new T.Box3().setFromObject(pnl, true).getCenter(new T.Vector3()).toArray().map(v => v.toFixed(2)).join(', ') : ''));
-    // perbesar gudang jika fence besar
     const fs = new T.Vector3(); fenceBox.getSize(fs); const fcen = new T.Vector3(); fenceBox.getCenter(fcen);
     const need = Math.max(fs.x, fs.z) / 2 + 8;
     const k = Math.max(1, need / 15);
@@ -636,7 +695,6 @@ AFRAME.registerComponent('loto', {
     if (piv.distanceTo(new T.Vector3(dc.x, piv.y, dc.z)) < dw * .3)
       window.showErr('Origin Pintu_1 bukan di engsel', 'Pintu akan berputar di tengah. Di Blender: letakkan 3D cursor di engsel &rarr; Set Origin &rarr; Origin to 3D Cursor, lalu export ulang.');
     this.gate.visible = false;
-    // robot harus berada di DALAM fence
     const ib = fenceBox.clone().expandByScalar(-.9);
     this.units.forEach(u => {
       const p = u.root.position;
@@ -646,7 +704,7 @@ AFRAME.registerComponent('loto', {
     this.fenceBox = fenceBox;
     this.placeProps(); this.placeHitter(); if (this.state === 'intro') this.reset();
     diag('PINTU_1: ' + (pnl ? 'Panel_LOTO ada' : 'Panel_LOTO TIDAK ada') + ', sisi operator ' + sisi);
-    console.log('[ASET] Pintu_1: sisi operator = ' + sisi + ', arah keluar (' + OUT.x + ', ' + OUT.z + '), titik awal (' + P_START.x.toFixed(2) + ', ' + P_START.z.toFixed(2) + '), ukuran fence ' + (() => { const v = new T.Vector3(); fenceBox.getSize(v); return v.x.toFixed(1) + ' x ' + v.z.toFixed(1) + ' m'; })());
+    console.log('[ASET] Pintu_1: sisi operator = ' + sisi + ', arah keluar (' + OUT.x + ', ' + OUT.z + ')');
   },
   setDoor(k){
     const a = eio(cl(k));
@@ -673,15 +731,15 @@ AFRAME.registerComponent('loto', {
       this.convG.visible = false;
       this.boxes.forEach(b => { b.position.y = bb.max.y + .175; b.position.z = (A.conveyor.posisi || [0, 0, -5.5])[2]; });
     });
-    let first = true;
-    this.units.forEach((u, i) => {
-      this.glb(A.robot, i ? 'robot.glb #' + (i + 1) : 'robot.glb', g => {
-        const nu = makeGlbRobot(g.scene, A.robot);
+    this.glb(A.robot, 'robot.glb', g => {
+      const scenes = this.units.map((u, i) => i ? g.scene.clone(true) : null); scenes[0] = g.scene;
+      this.units.slice().forEach((u, i) => {
+        const nu = makeGlbRobot(scenes[i], A.robot);
         nu.root.position.copy(u.root.position); nu.face = u.face; nu.phase = u.phase;
         this.world.remove(u.root); this.world.add(nu.root);
         this.units[i] = nu; if (u === this.hitter) this.hitter = nu;
         nu.pose(nu.face, 0, 0, 0);
-        if (first){ first = false; console.log('[ASET] robot.glb: sendi terdeteksi = ' + nu.joints + '/3'); }
+        if (!i){ diag('ROBOT: sendi terdeteksi ' + nu.joints + '/3'); if (nu.joints < 3) window.showErr('robot.glb: sendi J1/J2/J3 belum lengkap (' + nu.joints + '/3)', 'Robot hanya berputar utuh. Ikuti langkah pembuatan sendi di Blender, lalu export ulang.'); }
       });
     });
     this.glb(A.pekerja, 'pekerja.glb (tangan)', g => {
@@ -986,8 +1044,10 @@ AFRAME.registerComponent('loto', {
       {head: 'KONTROL', bullet: true, lines: ['VR: arahkan laser ke tombol, tekan TRIGGER. Tahan TRIGGER / GRIP untuk mendorong pintu.', 'Laptop: klik tombol. Tahan klik mouse / SPASI untuk mendorong pintu.']},
       {head: 'PERHATIAN', color: '#ff5a4f', bullet: true, lines: ['Berisi adegan kecelakaan dengan efek darah. Lepas headset jika tidak nyaman.']}
     ], buttons: [{label: 'MULAI'}, {label: 'HOME', alt: true}]}, 1000);
+    if (!this.ready) this.hidePanel();
   },
   onBtn(i){
+    if (!this.ready) return;
     SND.init(); SND.click();
     if (this.state === 'intro'){
       if (i === 1) return this.home();
@@ -1135,7 +1195,16 @@ AFRAME.registerComponent('loto', {
 });
 </script>
 </head>
-<body>
+<body class="loading">
+<div id="loading"><div class="card">
+  <div class="logo">VR</div>
+  <small>SIMULASI K3 VR &bull; MODUL 02</small>
+  <h2>LOTO &ndash; Robot Cell</h2>
+  <p>Menyiapkan area kerja, mohon tunggu&hellip;</p>
+  <div class="bar"><i id="ldBar"></i></div>
+  <div class="row"><span id="ldItem">Memulai&hellip;</span><span id="ldPct">0%</span></div>
+  <div class="tip"><b>Tahukah Anda?</b> Lock Out Tag Out (LOTO) wajib dilakukan sebelum masuk area mesin, walaupun hanya untuk memeriksa sebentar.</div>
+</div></div>
 <div id="err"></div>
 <div id="aset"></div>
 <div id="diag"></div>
