@@ -73,11 +73,13 @@ window.ASET = {
   // ROBOT ARM (satu file, dipakai untuk 4 robot)
   //   tinggi : tinggi robot + pedestal (meter)
   //   depan  : arah lengan robot saat diam (derajat). Robot Bapak menjulur ke -X Blender -> 90
-  //   sendi  : nama Empty sendi di Blender [putar dasar, bahu, siku]
-  //   sumbu  : sumbu putar tiap sendi. Lengan menjulur di sumbu X Blender -> ['y', 'z', 'z']
+  //   sendi  : nama Empty sendi di Blender [putar dasar, bahu, siku, pergelangan]
+  //            (sendi ke-4 boleh dikosongkan '' jika robot hanya punya 3 sendi)
+  //   sumbu  : sumbu putar tiap sendi. Lengan menjulur di sumbu X Blender -> ['y', 'z', 'z', 'z']
+  //            (pergelangan berputar seperti obeng? ganti sumbu ke-4 menjadi 'x')
   //   balik  : 1 atau -1 (ubah ke -1 jika lengan menekuk ke arah yang salah)
   robot:    { file: 'models/robot.glb', tinggi: 2.4, depan: 90,
-              sendi: ['J1', 'J2', 'J3'], sumbu: ['y', 'z', 'z'], balik: 1 },
+              sendi: ['J1', 'J2', 'J3', 'J4'], sumbu: ['y', 'z', 'z', 'z'], balik: 1 },
 
   // TANGAN operator (lengan diambil dari pekerja.glb, sama seperti modul scaffolding)
   pekerja:  { file: 'models/pekerja.glb', tinggi: 1.75 },
@@ -227,15 +229,16 @@ function makeGlbRobot(scene, cfg){
   scene.position.sub(new T.Vector3(c.x, b.min.y, c.z));
   scene.traverse(o => { o.frustumCulled = false; if (o.isMesh) o.castShadow = o.receiveShadow = true; });
   const S = cfg.sendi || [], X = cfg.sumbu || ['y', 'x', 'x'], sgn = cfg.balik === -1 ? -1 : 1;
-  const autos = [['j1', 'joint1', 'axis1', 'link1', 'a1'], ['j2', 'joint2', 'axis2', 'link2', 'a2'], ['j3', 'joint3', 'axis3', 'link3', 'a3']];
-  const js = [0, 1, 2].map(i => findJoint(scene, S[i], autos[i]));
+  const autos = [['j1', 'joint1', 'axis1', 'link1', 'a1'], ['j2', 'joint2', 'axis2', 'link2', 'a2'], ['j3', 'joint3', 'axis3', 'link3', 'a3'], ['j4', 'joint4', 'axis4', 'link4', 'a4']];
+  const js = [0, 1, 2, 3].map(i => (i === 3 && S.length && !S[3]) ? null : findJoint(scene, S[i], autos[i]));
   const rest = js.map(j => j ? j.quaternion.clone() : null);
   const dep = (cfg.depan || 0) * Math.PI / 180, q = new T.Quaternion();
-  const unit = {root: holder, joints: js.filter(Boolean).length, pose(th, o1, o2){
+  const unit = {root: holder, joints: js.filter(Boolean).length, pose(th, o1, o2, o3){
     if (!js[0]) inner.rotation.y = th + dep;
     else { inner.rotation.y = unit.face + dep; js[0].quaternion.copy(rest[0]).multiply(q.setFromAxisAngle(AX[X[0]] || AX.y, th - unit.face)); }
     if (js[1]) js[1].quaternion.copy(rest[1]).multiply(q.setFromAxisAngle(AX[X[1]] || AX.x, sgn * o1));
     if (js[2]) js[2].quaternion.copy(rest[2]).multiply(q.setFromAxisAngle(AX[X[2]] || AX.x, sgn * o2));
+    if (js[3]) js[3].quaternion.copy(rest[3]).multiply(q.setFromAxisAngle(AX[X[3]] || AX.z, sgn * (o3 || 0)));
   }};
   return unit;
 }
@@ -739,7 +742,7 @@ AFRAME.registerComponent('loto', {
         this.world.remove(u.root); this.world.add(nu.root);
         this.units[i] = nu; if (u === this.hitter) this.hitter = nu;
         nu.pose(nu.face, 0, 0, 0);
-        if (!i){ diag('ROBOT: sendi terdeteksi ' + nu.joints + '/3'); if (nu.joints < 3) window.showErr('robot.glb: sendi J1/J2/J3 belum lengkap (' + nu.joints + '/3)', 'Robot hanya berputar utuh. Ikuti langkah pembuatan sendi di Blender, lalu export ulang.'); }
+        if (!i){ diag('ROBOT: sendi terdeteksi ' + nu.joints + '/4'); if (nu.joints < 3) window.showErr('robot.glb: sendi J1-J4 belum lengkap (' + nu.joints + '/4)', 'Robot hanya berputar utuh. Ikuti langkah pembuatan sendi di Blender, lalu export ulang.'); }
       });
     });
     this.glb(A.pekerja, 'pekerja.glb (tangan)', g => {
@@ -1080,7 +1083,7 @@ AFRAME.registerComponent('loto', {
       if (u === this.hitter && ['hit', 'fall', 'blood'].includes(this.state)) return;
       if (!running) return;
       const s = ts * 1.1 + u.phase;
-      u.cur = [u.face + Math.sin(s) * .9, .35 * Math.sin(s * 2), .4 * Math.sin(s * 2 + 1), s * 2];
+      u.cur = [u.face + Math.sin(s) * .9, .35 * Math.sin(s * 2), .4 * Math.sin(s * 2 + 1), .5 * Math.sin(s * 2 + 2.2)];
       u.pose(u.cur[0], u.cur[1], u.cur[2], u.cur[3]);
     });
     const insideStates = ['listen', 'decide', 'walk', 'gate', 'enter', 'cekLantai', 'jalan2', 'cekConv', 'cekRobot'];
