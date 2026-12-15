@@ -9,10 +9,9 @@
   body{font-family:"Segoe UI",Roboto,Arial,sans-serif;min-height:100vh;color:#fff;
        background:radial-gradient(1200px 600px at 80% -10%,#2a4664 0%,transparent 60%),
                   linear-gradient(160deg,#0b1622 0%,#122336 55%,#0d1a28 100%)}
-  header{display:flex;align-items:center;justify-content:space-between;padding:22px 5vw}
+  header{display:flex;align-items:center;justify-content:space-between;padding:22px 5vw;gap:12px;flex-wrap:wrap}
   .brand{display:flex;align-items:center;gap:12px}
-  .logo{width:42px;height:42px;border-radius:11px;background:#ff7a1a;display:grid;place-items:center;
-        font-weight:800;color:#13202c;font-size:18px}
+  .logo{width:42px;height:42px;border-radius:11px;background:#ff7a1a;display:grid;place-items:center;font-weight:800;color:#13202c;font-size:18px}
   .brand b{display:block;font-size:16px;letter-spacing:.5px}
   .brand small{color:#9fb2c6;font-size:12px}
   .chip{font-size:12px;color:#9fb2c6;border:1px solid #2c4058;padding:6px 12px;border-radius:20px}
@@ -22,72 +21,63 @@
   .hero p{color:#b8c7d6;margin-top:10px;max-width:640px;line-height:1.55;font-size:15px}
   .section{padding:26px 5vw 50px}
   .section h2{font-size:13px;letter-spacing:2px;color:#9fb2c6;margin-bottom:16px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:20px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:20px}
   .card{background:#13263a;border:1px solid #213a54;border-radius:18px;overflow:hidden;display:flex;flex-direction:column;
         transition:transform .18s,border-color .18s,box-shadow .18s;text-decoration:none;color:inherit}
   a.card:hover{transform:translateY(-4px);border-color:#ff9a3c;box-shadow:0 14px 30px rgba(0,0,0,.35)}
-  .thumb{height:150px;position:relative;display:grid;place-items:center;font-size:62px}
+  .thumb{height:140px;position:relative;display:grid;place-items:center;font-size:58px}
   .t1{background:linear-gradient(135deg,#ff7a1a,#e0452b)}
   .t2{background:linear-gradient(135deg,#f2c200,#d98b00)}
-  .t3{background:linear-gradient(135deg,#3a4f66,#26384c)}
-  .badge{position:absolute;top:12px;left:12px;font-size:11px;font-weight:700;padding:5px 10px;border-radius:12px;
-         background:rgba(13,26,40,.85);color:#ffd060;letter-spacing:.5px}
+  .t3{background:linear-gradient(135deg,#4fa3e0,#2b5f9c)}
+  .t4{background:linear-gradient(135deg,#3a4f66,#26384c)}
+  .badge{position:absolute;top:12px;left:12px;font-size:11px;font-weight:700;padding:5px 10px;border-radius:12px;background:rgba(13,26,40,.85);color:#ffd060;letter-spacing:.5px}
   .body{padding:16px 18px 18px;flex:1;display:flex;flex-direction:column}
   .body h3{font-size:18px}
   .body p{color:#a9bacb;font-size:13.5px;line-height:1.5;margin:8px 0 14px;flex:1}
   .meta{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
   .meta span{font-size:11.5px;background:#1d3550;color:#cfe0f0;padding:4px 9px;border-radius:10px}
   .btn{display:block;text-align:center;background:#ffb020;color:#13202c;font-weight:700;padding:12px;border-radius:12px;font-size:14px}
-  .soon .btn{background:#2b3f55;color:#8aa0b6}
-  .soon{opacity:.75}
+  .soon{opacity:.75} .soon .btn{background:#2b3f55;color:#8aa0b6}
   footer{padding:0 5vw 30px;color:#6f8399;font-size:12px;line-height:1.6}
 </style>
 </head>
 <body>
 <header>
-  <div class="brand"><div class="logo">VR</div><div><b>PTDI VR SAFETY TRAINING</b><small>Simulasi K3 berbasis WebXR · Meta Quest 3</small></div></div>
-  <div class="chip">Pilih modul → tekan tombol VR di dalam simulasi</div>
+  <div class="brand"><div class="logo">VR</div><div><b>PTDI VR SAFETY TRAINING</b><small>Simulasi K3 berbasis WebXR &middot; Meta Quest 3</small></div></div>
+  <div class="chip">Pilih modul &rarr; tekan tombol VR di dalam simulasi</div>
 </header>
-
 <section class="hero">
   <h1>Belajar dari kecelakaan,<br><span>tanpa harus mengalaminya.</span></h1>
   <p>Pilih skenario di bawah. Setiap modul menunjukkan satu tindakan tidak aman, konsekuensinya, dan cara kerja yang benar.</p>
 </section>
-
 <section class="section">
   <h2>SKENARIO VR</h2>
   <div class="grid">
     <a class="card" href="scaffolding.html">
       <div class="thumb t1"><div class="badge">MODUL 01</div>🏗️</div>
-      <div class="body">
-        <h3>Mobile Scaffolding</h3>
+      <div class="body"><h3>Mobile Scaffolding</h3>
         <p>Mendorong scaffolding saat rekan masih di atas. Roda masuk lubang lantai dan scaffolding roboh.</p>
-        <div class="meta"><span>Bekerja di ketinggian</span><span>± 2 menit</span></div>
-        <span class="btn">MULAI SKENARIO</span>
-      </div>
+        <div class="meta"><span>Bekerja di ketinggian</span><span>± 2 menit</span></div><span class="btn">MULAI SKENARIO</span></div>
     </a>
     <a class="card" href="loto.html">
       <div class="thumb t2"><div class="badge">MODUL 02</div>🤖</div>
-      <div class="body">
-        <h3>LOTO – Robot Cell</h3>
+      <div class="body"><h3>LOTO &ndash; Robot Cell</h3>
         <p>Masuk ke dalam fence untuk memeriksa bunyi aneh saat robot dan conveyor masih beroperasi, tanpa Lock Out Tag Out.</p>
-        <div class="meta"><span>LOTO / Energi berbahaya</span><span>± 2 menit</span></div>
-        <span class="btn">MULAI SKENARIO</span>
-      </div>
+        <div class="meta"><span>LOTO / Energi berbahaya</span><span>± 2 menit</span></div><span class="btn">MULAI SKENARIO</span></div>
+    </a>
+    <a class="card" href="rack.html">
+      <div class="thumb t3"><div class="badge">MODUL 03</div>🧗</div>
+      <div class="body"><h3>Bahaya Jatuh dari Ketinggian</h3>
+        <p>Pemeriksaan Rack ASRS di ketinggian. Rekan mengajak melompati celah antar rack tanpa hook body harness.</p>
+        <div class="meta"><span>Working at height / 100% tie-off</span><span>± 2 menit</span></div><span class="btn">MULAI SKENARIO</span></div>
     </a>
     <div class="card soon">
-      <div class="thumb t3"><div class="badge">SEGERA</div>🔒</div>
-      <div class="body">
-        <h3>Modul berikutnya</h3>
-        <p>Slot untuk skenario baru (misalnya forklift, working at height racking ASRS).</p>
-        <div class="meta"><span>Dalam pengembangan</span></div>
-        <span class="btn">SEGERA HADIR</span>
-      </div>
+      <div class="thumb t4"><div class="badge">SEGERA</div>🔒</div>
+      <div class="body"><h3>Modul berikutnya</h3><p>Slot untuk skenario baru.</p>
+        <div class="meta"><span>Dalam pengembangan</span></div><span class="btn">SEGERA HADIR</span></div>
     </div>
   </div>
 </section>
-
 <footer>Simulasi berisi adegan kecelakaan. Gunakan di area lapang, disarankan posisi duduk, dan lepas headset jika merasa pusing atau mual.</footer>
- <script src="vr-comfort.js"></script>
 </body>
 </html>
