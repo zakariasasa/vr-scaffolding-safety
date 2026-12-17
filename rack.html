@@ -42,8 +42,11 @@ window.addEventListener('error', function(e){ if (e.message) window.showErr('Ter
 window.ASET = {
   lantai:  { file: 'lantai.png', ulang: [6, 10] },
 
-  // Pekerja rekan & tangan operator (aset Bapak, sama seperti modul lain)
-  pekerja: { file: 'models/pekerja.glb', tinggi: 1.72 },
+  // Pekerja (rekan & tangan operator). Dicoba berurutan: file pertama yang ada dipakai.
+  pekerja: { file: ['models/pekerja_harness.glb', 'models/pekerja.glb'], tinggi: 1.72,
+             // nama klip animasi di dalam file GLB (huruf besar/kecil tidak berpengaruh)
+             klip: { periksa: 'Periksa', bicara: 'Bicara', lompat: 'Lompat', lepasHook: 'LepasHook', diam: 'Diam', panik: 'Panik' },
+             tinggiDRing: 1.32 },   // tinggi titik kait lanyard di punggung harness (meter)
 
   tinggiKerja: 8,      // tinggi posisi pemeriksaan (meter)
   celah:       1.2,    // lebar celah antar rack (meter)
@@ -56,7 +59,7 @@ window.TANGAN = { arahTekuk: 1, turunBahu: 0.22 };
 
 <script>
 /* =====================================================================
-   SIMULASI K3 VR - MODUL 03 : JATUH DARI KETINGGIAN (RACK ASRS)
+   SIMULASI K3 VR - MODUL 03 : JATUH DARI KETINGGIAN (RACK ASRS)  V2
    ===================================================================== */
 const T = THREE;
 const A = Object.assign({}, window.ASET || {});
@@ -64,7 +67,7 @@ const HCFG = Object.assign({arahTekuk: 1, turunBahu: .22}, window.TANGAN || {});
 const H = A.tinggiKerja || 8, GAP = A.celah || 1.2, BR = A.kecerahan || 1;
 const TOP = H + 4.6, DEPTH = 1.6, PITCH = 1.4;
 const RA = {x0: -GAP / 2 - DEPTH, x1: -GAP / 2}, RB = {x0: GAP / 2, x1: GAP / 2 + DEPTH};
-const RIG_YAW = -Math.PI / 2;                                  // operator menghadap +X (ke Rack B)
+const RIG_YAW = -Math.PI / 2;
 
 const BOX = new T.BoxGeometry(1, 1, 1), CYL = new T.CylinderGeometry(1, 1, 1, 12), SPH = new T.SphereGeometry(1, 14, 10);
 const _mc = {};
@@ -80,12 +83,11 @@ function angLerp(a, b, k){ let d = ((b - a + Math.PI) % (2 * Math.PI) + 2 * Math
 const V = (x, y, z) => new T.Vector3(x, y, z);
 
 /* ---------------- titik-titik cerita ---------------- */
-/* rekan & operator berada di satu bay rack (antara tiang z = -1.4 dan z = 0) */
 const F_START = V(RA.x1 - 1.15, H, -1.15), F_EDGE = V(RA.x1 - .18, H, -.95), F_LAND = V(RB.x0 + .45, H, -.95);
 const F_ANCHOR = V(RA.x1, H + 1.75, -1.4);
 const O_START = V(RA.x1 - .55, H, -.15), O_EDGE = V(RA.x1 - .2, H, -.6), O_ANCHOR = V(RA.x1, H + 1.75, 0);
-const O_SHORT = V(RB.x0 - .22, H, -.6);                           // kaki operator tidak sampai
-const BEAM_T = V(RA.x1, H + 1.93, -.25);                          // beam atas yang diperiksa
+const O_SHORT = V(RB.x0 - .22, H, -.6);
+const BEAM_T = V(RA.x1, H + 1.93, -.25);
 
 /* ---------------- SUARA ---------------- */
 const SND = {
@@ -93,12 +95,10 @@ const SND = {
   init(){ if (!this.ac){ try { this.ac = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ return null; } }
           if (this.ac.state === 'suspended') this.ac.resume(); return this.ac; },
   noise(sec){ const C = this.ac, b = C.createBuffer(1, C.sampleRate * sec, C.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; },
-  amb(){
-    const C = this.init(); if (!C || this.nodes.length) return;
+  amb(){ const C = this.init(); if (!C || this.nodes.length) return;
     const s = C.createBufferSource(), f = C.createBiquadFilter(), g = C.createGain();
     s.buffer = this.noise(2); s.loop = true; f.type = 'lowpass'; f.frequency.value = 300; g.gain.value = .08;
-    s.connect(f).connect(g).connect(C.destination); s.start(); this.nodes.push(s);
-  },
+    s.connect(f).connect(g).connect(C.destination); s.start(); this.nodes.push(s); },
   stopAll(){ this.nodes.forEach(n => { try { n.stop(); } catch(e){} }); this.nodes = []; },
   tone(f, v, d, type){ const C = this.init(); if (!C) return; const o = C.createOscillator(), g = C.createGain();
     o.type = type || 'sine'; o.frequency.setValueAtTime(f, C.currentTime); o.frequency.exponentialRampToValueAtTime(f * .5, C.currentTime + d);
@@ -115,10 +115,10 @@ const SND = {
     s.buffer = this.noise(.8); f.type = 'lowpass'; f.frequency.value = 700; g.gain.setValueAtTime(1, C.currentTime); g.gain.exponentialRampToValueAtTime(.001, C.currentTime + .7);
     s.connect(f).connect(g).connect(C.destination); s.start(); this.tone(55, .9, .7); },
   beat(){ this.tone(55, .5, .22); setTimeout(() => this.tone(50, .4, .25), 230); },
-  say(t){ try { if (!window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'id-ID'; u.rate = 1.05; speechSynthesis.speak(u); } catch(e){} }
+  say(t){ try { if (!window.speechSynthesis) return; speechSynthesis.cancel(); if (!t) return; const u = new SpeechSynthesisUtterance(t); u.lang = 'id-ID'; u.rate = 1.05; speechSynthesis.speak(u); } catch(e){} }
 };
 
-/* ---------------- BATANG INSTANCE (rack ringan untuk Quest) ---------------- */
+/* ---------------- RACK INSTANCED ---------------- */
 function Bars(){ this.L = new Map(); }
 Bars.prototype.add = function(mat, a, b, w, d){
   if (!this.L.has(mat)) this.L.set(mat, []);
@@ -130,23 +130,23 @@ Bars.prototype.build = function(parent){
   this.L.forEach((arr, mat) => { const im = new T.InstancedMesh(BOX, mat, arr.length); arr.forEach((m, i) => im.setMatrixAt(i, m)); im.frustumCulled = false; parent.add(im); });
 };
 
-/* ---------------- PEKERJA BAWAAN (jika pekerja.glb gagal) ---------------- */
+/* ---------------- PEKERJA BAWAAN ---------------- */
 function makeWorker(){
   const g = new T.Group();
-  const suit = M('#9fd0d6', {roughness: .8}), skin = M('#c99a74'), black = M('#1d2023'), white = M('#f2f2f0', {roughness: .35}), belt = M('#1f5fc4');
+  const suit = M('#2aa59a', {roughness: .8}), skin = M('#c99a74'), black = M('#1d2023'), white = M('#f2f2f0', {roughness: .35}), belt = M('#e8c21e');
   [-.1, .1].forEach(sx => { box(g, black, .13, .1, .27, sx, .05, .03); const l = new T.Mesh(CYL, suit); l.scale.set(.075, .8, .075); l.position.set(sx, .5, 0); g.add(l); });
-  box(g, suit, .42, .62, .25, 0, 1.22, 0); box(g, belt, .44, .07, .27, 0, .95, 0);
+  box(g, suit, .42, .62, .25, 0, 1.22, 0); box(g, belt, .44, .06, .27, 0, .98, 0);
   const h = new T.Mesh(SPH, skin); h.scale.set(.11, .125, .115); h.position.set(0, 1.7, 0); g.add(h);
   const hel = new T.Mesh(new T.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), white); hel.scale.set(.14, .12, .15); hel.position.set(0, 1.74, 0); g.add(hel);
   g.arms = [];
   [-1, 1].forEach(s => { const a = new T.Group(); a.position.set(s * .26, 1.5, 0);
     const u = new T.Mesh(CYL, suit); u.scale.set(.058, .58, .058); u.position.y = -.29; a.add(u);
-    const gl = new T.Mesh(SPH, M('#d9b38e')); gl.scale.set(.05, .06, .05); gl.position.y = -.6; a.add(gl); g.add(a); g.arms.push(a); });
+    const gl = new T.Mesh(SPH, M('#555')); gl.scale.set(.05, .06, .05); gl.position.y = -.6; a.add(gl); g.add(a); g.arms.push(a); });
   return g;
 }
 
 /* =====================================================================
-   RIG TULANG (pekerja.glb) - animasi rekan & lengan operator
+   RIG TULANG
    ===================================================================== */
 const _va = new T.Vector3(), _vb = new T.Vector3(), _q1 = new T.Quaternion(), _q2 = new T.Quaternion(), _q3 = new T.Quaternion(), _qh = new T.Quaternion();
 function boneNorm(n){ return (n || '').toLowerCase().replace(/mixamorig\d*/g, '').replace(/[^a-z0-9]/g, ''); }
@@ -165,10 +165,9 @@ function makeRig(root){
     handL: find(['lefthand', 'handl', 'lhand', 'wristl'], exHand),
     spine: find(['spine2', 'chest', 'spine1', 'upperchest', 'spine'], []),
     head:  find(['head'], ['end', 'top']),
-    legR:  find(['rightupleg', 'thighr', 'upperlegr', 'rthigh'], []), legL: find(['leftupleg', 'thighl', 'upperlegl', 'lthigh'], []) };
+    hips:  find(['hips', 'pelvis', 'root'], []) };
   r.handR = r.handR || fc(r.foreR); r.handL = r.handL || fc(r.foreL);
   r.foreR = r.foreR || fc(r.armR);  r.foreL = r.foreL || fc(r.armL);
-  r.shinR = fc(r.legR); r.shinL = fc(r.legL); r.footR = fc(r.shinR); r.footL = fc(r.shinL);
   r.found = ['armR', 'armL', 'foreR', 'foreL', 'handR', 'handL'].filter(k => r[k]).length;
   return r;
 }
@@ -184,7 +183,7 @@ function turnBone(bone, axisW, ang){
   bone.updateWorldMatrix(true, false); _q1.setFromAxisAngle(axisW, ang); bone.parent.getWorldQuaternion(_q2);
   _q3.copy(_q2).invert().multiply(_q1).multiply(_q2); bone.quaternion.premultiply(_q3); bone.updateWorldMatrix(false, true);
 }
-/* mode: idle | inspect | command | reach | spread | panic */
+/* gerakan cadangan lewat kode (dipakai jika klip animasi tidak ada) */
 function animateRig(r, mode, t, k){
   r.bones.forEach((b, i) => b.quaternion.copy(r.rest[i]));
   const holder = r.root.parent; if (!holder) return;
@@ -193,26 +192,25 @@ function animateRig(r, mode, t, k){
   const up = Mv(0, 1, 0), side = Mv(1, 0, 0);
   const arm = (g, u, f) => { const A_ = g < 0 ? r.armR : r.armL, F = g < 0 ? r.foreR : r.foreL, Hd = g < 0 ? r.handR : r.handL; aimBone(A_, F, u); aimBone(F, Hd, f); };
   const S = (g, x, y, z) => Mv(g * x, y, z);
-  const leg = (g, u, l) => { aimBone(g < 0 ? r.legR : r.legL, g < 0 ? r.shinR : r.shinL, u); aimBone(g < 0 ? r.shinR : r.shinL, g < 0 ? r.footR : r.footL, l); };
   if (mode === 'inspect'){
     const w = Math.sin(t * 2.4); turnBone(r.head, side, -.45);
     [-1, 1].forEach(g => arm(g, S(g, .3, 1, .25), S(g, .08 + .06 * w * g, 1, .35)));
   } else if (mode === 'command'){
     const k1 = (Math.sin(t * 5) + 1) / 2;
-    arm(-1, S(-1, .25, .2, 1), V(1, .25, 0).lerp(Mv(-.2, 1, .3), k1 * .5).normalize());   // menunjuk ke Rack B
+    arm(-1, S(-1, .25, .2, 1), V(1, .25, 0).lerp(Mv(-.2, 1, .3), k1 * .5).normalize());
     arm(1, S(1, .3, -.3, .9), S(1, .1, .2 + .8 * k1, .9));
-    turnBone(r.head, side, .1 * Math.sin(t * 5));
   } else if (mode === 'reach'){
-    arm(-1, S(-1, .25, 1, .4).lerp(S(-1, .17, -1, .05), 1 - (k || 0)).normalize(), S(-1, .15, 1, .5).lerp(S(-1, .07, -1, .2), 1 - (k || 0)).normalize());
+    const kk = k || 0;
+    arm(-1, S(-1, .17, -1, .05).lerp(S(-1, .25, 1, .4), kk).normalize(), S(-1, .07, -1, .2).lerp(S(-1, .15, 1, .5), kk).normalize());
     arm(1, S(1, .17, -1, .03), S(1, .07, -1, .2));
+    turnBone(r.head, side, -.3 * kk);
   } else if (mode === 'spread'){
     [-1, 1].forEach(g => arm(g, S(g, 1, .25, .15), S(g, 1, .3, .2)));
-    if (r.legR && k){ leg(-1, Mv(-.35, -1, .45 * k), Mv(-.25, -1, -.1)); leg(1, Mv(.35, -1, -.25 * k), Mv(.25, -1, .1)); }
   } else if (mode === 'panic'){
     const j = Math.sin(t * 22) * .12; [-1, 1].forEach(g => arm(g, S(g, .7, .75 + j, .3), S(g, .3, 1, .15 + j)));
   } else {
     const b = Math.sin(t * 1.7); [-1, 1].forEach(g => arm(g, S(g, .17, -1, .03), S(g, .07, -1, .2 + .04 * b)));
-    turnBone(r.head, up, .15 * Math.sin(t * .5));
+    turnBone(r.head, up, .15 * Math.sin(t * .5)); turnBone(r.spine, side, .02 * b);
   }
 }
 function poseBuiltin(w, mode, t, k){
@@ -223,6 +221,19 @@ function poseBuiltin(w, mode, t, k){
   else if (mode === 'reach'){ a[0].rotation.set(Math.PI * .9 * (k || 0), 0, .2); }
   else if (mode === 'spread'){ a[0].rotation.z = 1.4; a[1].rotation.z = -1.4; }
   else if (mode === 'panic'){ a[0].rotation.set(2.4, 0, .7); a[1].rotation.set(2.4, 0, -.7); }
+}
+/* klip Mixamo: kunci posisi pinggul (in place) & sesuaikan satuan cm/m */
+function fixClip(clip, rig){
+  const hips = rig.hips || rig.bones[0]; if (!hips) return clip;
+  const rx = hips.position.x, ry = hips.position.y, rz = hips.position.z;
+  clip.tracks = clip.tracks.filter(tr => !tr.name.endsWith('.scale'));
+  clip.tracks.forEach(tr => {
+    if (tr.name.split('.')[0] !== hips.name || !tr.name.endsWith('.position')) return;
+    const v = tr.values, y0 = v[1], k = Math.abs(y0) > 1e-4 ? ry / y0 : 1;
+    for (let i = 0; i < v.length; i += 3){ v[i] = rx; v[i + 1] = ry + (v[i + 1] - y0) * k; v[i + 2] = rz; }
+  });
+  clip.tracks = clip.tracks.filter(tr => !(tr.name.endsWith('.position') && tr.name.split('.')[0] !== hips.name));
+  return clip;
 }
 
 /* ---- lengan first person ---- */
@@ -288,14 +299,51 @@ function solveArm(S, target, poleW, fingerDirW, palmW, curl, thumb, index){
   S.fingers.forEach(f => { const ang = f.thumb ? thumb * .55 : (f.index ? index : curl) * 1.15; if (ang) f.b.quaternion.multiply(_q1.setFromAxisAngle(f.axis, ang)); });
 }
 function makeFallbackHand(side){
-  const root = new T.Group(), glove = M('#2f3438', {roughness: .85});
+  const root = new T.Group(), glove = M('#3b3f44', {roughness: .85});
   const palm = new T.Mesh(SPH, glove); palm.scale.set(.046, .02, .06); palm.position.z = -.05; root.add(palm);
   const fingers = [-1.5, -.5, .5, 1.5].map(i => { const j = new T.Group(); j.position.set(side * i * .021, 0, -.1); root.add(j);
     const m = new T.Mesh(CYL, glove); m.scale.set(.01, .075, .01); m.rotation.x = -Math.PI / 2; m.position.z = -.035; j.add(m); return j; });
-  const cuff = new T.Mesh(CYL, M('#9fd0d6')); cuff.scale.set(.046, .1, .046); cuff.rotation.x = Math.PI / 2; cuff.position.z = .05; root.add(cuff);
+  const cuff = new T.Mesh(CYL, M('#2aa59a')); cuff.scale.set(.046, .1, .046); cuff.rotation.x = Math.PI / 2; cuff.position.z = .05; root.add(cuff);
   root.userData.set = c => fingers.forEach(j => { j.rotation.x = -c * 1.4; });
   return root;
 }
+
+/* ---------------- SNAP HOOK & TALI (lebih realistis) ---------------- */
+function makeSnapHook(){
+  const g = new T.Group(), steel = M('#c3c8cc', {metalness: .9, roughness: .25}), gate = M('#8a9096', {metalness: .9, roughness: .3});
+  const body = new T.Mesh(new T.TorusGeometry(.035, .007, 8, 20, Math.PI * 1.55), steel); body.rotation.z = Math.PI * .72; g.add(body);
+  const shank = new T.Mesh(new T.CylinderGeometry(.007, .007, .05, 8), steel); shank.position.set(0, .055, 0); g.add(shank);
+  const eye = new T.Mesh(new T.TorusGeometry(.012, .004, 6, 12), steel); eye.position.set(0, .085, 0); g.add(eye);
+  const gp = new T.Group(); gp.position.set(.03, .018, 0); g.add(gp);
+  const gm = new T.Mesh(new T.CylinderGeometry(.005, .005, .045, 8), gate); gm.position.y = -.022; gp.add(gm);
+  g.gate = gp; return g;
+}
+/* tali lanyard: verlet sederhana -> melengkung, berayun */
+function Rope(scene, n, len, mat){
+  this.n = n; this.seg = len / (n - 1);
+  this.p = Array.from({length: n}, () => new T.Vector3()); this.o = Array.from({length: n}, () => new T.Vector3());
+  this.geo = new T.TubeGeometry(new T.CatmullRomCurve3(this.p.map(v => v.clone().add(V(0, Math.random() * 1e-3, 0)))), n * 2, .011, 6, false);
+  this.mesh = new T.Mesh(this.geo, mat); this.mesh.frustumCulled = false; scene.add(this.mesh); this.init = false;
+}
+Rope.prototype.reset = function(a, b){
+  for (let i = 0; i < this.n; i++){ const k = i / (this.n - 1); this.p[i].lerpVectors(a, b, k); this.p[i].y -= Math.sin(Math.PI * k) * .15; this.o[i].copy(this.p[i]); }
+  this.init = true;
+};
+Rope.prototype.step = function(a, b, dt){
+  if (!this.init) this.reset(a, b || a.clone().add(V(0, -.6, 0)));
+  const g = -9.8 * dt * dt;
+  for (let i = 0; i < this.n; i++){ const p = this.p[i], o = this.o[i], vx = (p.x - o.x) * .96, vy = (p.y - o.y) * .96, vz = (p.z - o.z) * .96;
+    o.copy(p); p.x += vx; p.y += vy + g; p.z += vz; }
+  for (let it = 0; it < 12; it++){
+    this.p[0].copy(a); if (b) this.p[this.n - 1].copy(b);
+    for (let i = 0; i < this.n - 1; i++){ const p1 = this.p[i], p2 = this.p[i + 1], d = p2.clone().sub(p1), L = d.length() || 1e-6, diff = (L - this.seg) / L * .5;
+      const fix1 = i === 0, fix2 = (i + 1 === this.n - 1) && b;
+      if (!fix1) p1.addScaledVector(d, diff * (fix2 ? 2 : 1)); if (!fix2) p2.addScaledVector(d, -diff * (fix1 ? 2 : 1)); }
+  }
+  this.p[0].copy(a); if (b) this.p[this.n - 1].copy(b);
+  const old = this.geo; this.geo = new T.TubeGeometry(new T.CatmullRomCurve3(this.p), this.n * 2, .011, 6, false); this.mesh.geometry = this.geo; old.dispose();
+};
+Rope.prototype.end = function(){ return this.p[this.n - 1]; };
 
 /* ---------------- PANEL UI ---------------- */
 function drawPanel(c, p, hover){
@@ -343,7 +391,6 @@ AFRAME.registerComponent('rackfall', {
     setTimeout(() => this.finishLoading(), 60000);
   },
 
-  /* ============ CAHAYA ============ */
   setupLook(){
     const R = this.el.renderer;
     R.toneMappingExposure = .95 * BR;
@@ -357,16 +404,13 @@ AFRAME.registerComponent('rackfall', {
     const L = new T.DirectionalLight('#ffffff', 1.1 * BR); L.position.set(4, TOP + 6, 3); L.target.position.set(0, H, -2);
     if (A.bayangan){ R.shadowMap.enabled = true; L.castShadow = true; L.shadow.mapSize.set(2048, 2048); const s = L.shadow.camera; s.left = s.bottom = -8; s.right = s.top = 8; s.far = 40; }
     this.el.object3D.add(L, L.target);
-    const p1 = new T.PointLight('#ffffff', 3 * BR, 14, 1.4); p1.position.set(0, 1.2, -13); this.el.object3D.add(p1);   // lampu di ujung gang
+    const p1 = new T.PointLight('#ffffff', 3 * BR, 14, 1.4); p1.position.set(0, 1.2, -13); this.el.object3D.add(p1);
   },
 
-  /* ============ GUDANG & RACK ============ */
   build(){
     const W = this.world;
-    // lantai
     this.floorMat = new T.MeshStandardMaterial({color: '#9aa1a5', roughness: .85});
     const floor = new T.Mesh(new T.PlaneGeometry(40, 50), this.floorMat); floor.rotation.x = -Math.PI / 2; floor.position.z = -4; W.add(floor);
-    // dinding seng & atap
     const wc = cv(256, 64), wx = wc.getContext('2d'), gr = wx.createLinearGradient(0, 0, 64, 0);
     gr.addColorStop(0, '#8b9397'); gr.addColorStop(.4, '#b5bbbe'); gr.addColorStop(.7, '#7d868a'); gr.addColorStop(1, '#8b9397');
     for (let i = 0; i < 4; i++){ wx.save(); wx.translate(i * 64, 0); wx.fillStyle = gr; wx.fillRect(0, 0, 64, 64); wx.restore(); }
@@ -377,9 +421,7 @@ AFRAME.registerComponent('rackfall', {
     const roof = new T.Mesh(new T.PlaneGeometry(40, 32), M('#6b7277', {side: T.DoubleSide})); roof.rotation.x = Math.PI / 2; roof.position.set(0, TOP + 3, -6); W.add(roof);
     const led = new T.MeshStandardMaterial({color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 1.4, toneMapped: false});
     for (let x = -9; x <= 9; x += 4.5) box(W, led, .25, .05, 26, x, TOP + 2.9, -6);
-    box(W, M('#5a6166'), .5, .5, 32, -8, TOP + 2.5, -6); box(W, M('#5a6166'), .5, .5, 32, 8, TOP + 2.5, -6);
 
-    // ---- rack (instanced, ringan) ----
     const steel = new T.MeshStandardMaterial({color: '#e1e5e8', roughness: .38, metalness: .45}),
           brace = new T.MeshStandardMaterial({color: '#a7b0b5', roughness: .4, metalness: .55}),
           conn = new T.MeshStandardMaterial({color: '#3a3f44', roughness: .5, metalness: .4});
@@ -388,7 +430,7 @@ AFRAME.registerComponent('rackfall', {
       zs.forEach(z => {
         [x0, x1].forEach(x => B.add(steel, V(x, 0, z), V(x, top, z), .11, .09));
         let up = true;
-        for (let y = .3; y < top - .3; y += 1.05){                                   // lacing rangka samping
+        for (let y = .3; y < top - .3; y += 1.05){
           B.add(brace, V(x0, y, z), V(x1, y, z), .04);
           B.add(brace, V(x0, up ? y : y + 1.05, z), V(x1, up ? y + 1.05 : y, z), .035); up = !up;
         }
@@ -408,7 +450,6 @@ AFRAME.registerComponent('rackfall', {
     rack(RA.x0 - 2.4 - DEPTH, RA.x0 - 2.4, TOP); rack(RB.x1 + 2.4, RB.x1 + 2.4 + DEPTH, TOP);
     B.build(W);
 
-    // grating pijakan di level kerja (Rack A & B)
     const gc = cv(128, 128), gx = gc.getContext('2d'); gx.strokeStyle = '#c9ced1'; gx.lineWidth = 7;
     for (let i = 0; i <= 128; i += 21){ gx.beginPath(); gx.moveTo(i, 0); gx.lineTo(i, 128); gx.stroke(); }
     gx.lineWidth = 4; for (let i = 0; i <= 128; i += 42){ gx.beginPath(); gx.moveTo(0, i); gx.lineTo(128, i); gx.stroke(); }
@@ -416,34 +457,33 @@ AFRAME.registerComponent('rackfall', {
     const gm = new T.MeshStandardMaterial({map: gt, transparent: true, alphaTest: .4, side: T.DoubleSide, metalness: .5, roughness: .45});
     [RA, RB].forEach(r => { const p = new T.Mesh(new T.PlaneGeometry(DEPTH, 5.6), gm); p.rotation.x = -Math.PI / 2; p.position.set((r.x0 + r.x1) / 2, H - .005, -.9); W.add(p); });
 
-    // pallet & kardus di sebagian level bawah (ASRS)
     const pal = M('#a8845a', {roughness: .9}), crt = M('#c9a46b', {roughness: .95});
     for (let i = 0; i < zs.length - 1; i += 1) for (let y = 1.6; y < H - 1; y += 1.6) [RA, RB].forEach((r, ri) => {
       if ((i + y * 3 + ri) % 3 < 1) return;
       const z = (zs[i] + zs[i + 1]) / 2; box(W, pal, DEPTH - .2, .12, 1.1, (r.x0 + r.x1) / 2, y + .1, z); box(W, crt, DEPTH - .35, .8, 1.0, (r.x0 + r.x1) / 2, y + .56, z);
     });
 
-    // anchor (sling oranye) & tali lanyard
-    this.ropeMat = M('#f39a1c', {roughness: .7});
-    [F_ANCHOR, O_ANCHOR].forEach(a => { const t = new T.Mesh(new T.TorusGeometry(.06, .015, 8, 16), this.ropeMat); t.position.copy(a); t.rotation.y = Math.PI / 2; W.add(t); });
-    const rope = () => { const m = new T.Mesh(new T.CylinderGeometry(.012, .012, 1, 6), this.ropeMat); m.frustumCulled = false; W.add(m);
-      const hk = new T.Mesh(new T.BoxGeometry(.04, .09, .02), M('#c0c4c7', {metalness: .8, roughness: .3})); W.add(hk); m.hook = hk; return m; };
-    this.fRope = rope(); this.oRope = rope();
+    // anchor sling oranye di tiang
+    const sling = M('#f39a1c', {roughness: .7});
+    [F_ANCHOR, O_ANCHOR].forEach(a => { const t = new T.Mesh(new T.TorusGeometry(.07, .018, 8, 18), sling); t.position.copy(a); t.rotation.y = Math.PI / 2; W.add(t); });
+    // lanyard (tali melengkung) + snap hook
+    const webbing = M('#f2a21e', {roughness: .75});
+    this.fRope = new Rope(W, 12, 1.25, webbing); this.oRope = new Rope(W, 12, 1.25, webbing);
+    this.fHook = makeSnapHook(); this.oHook = makeSnapHook(); W.add(this.fHook, this.oHook);
 
-    // tanda "?" untuk beam yang diperiksa
     const qc = cv(128, 128), qx = qc.getContext('2d'); qx.fillStyle = '#4fa3e0'; qx.beginPath(); qx.arc(64, 64, 58, 0, 7); qx.fill();
     qx.fillStyle = '#fff'; qx.font = 'bold 70px Arial'; qx.textAlign = 'center'; qx.fillText('\u2714', 64, 90);
     this.mark = new T.Mesh(new T.PlaneGeometry(.22, .22), new T.MeshBasicMaterial({map: tex(qc), transparent: true, depthTest: false, toneMapped: false}));
     this.mark.renderOrder = 5; this.mark.position.copy(BEAM_T).add(V(-.05, .2, 0)); this.mark.visible = false; W.add(this.mark);
   },
-  setRope(m, a, b){
-    const d = b.clone().sub(a), L = d.length();
-    m.position.copy(a).add(b).multiplyScalar(.5); m.scale.set(1, Math.max(L, .01), 1);
-    m.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
-    m.hook.position.copy(b); m.hook.quaternion.copy(m.quaternion);
+  placeHook(h, pos, dirTo, open){
+    h.position.copy(pos);
+    const d = dirTo ? dirTo.clone().sub(pos).normalize() : V(0, -1, 0);
+    h.quaternion.setFromUnitVectors(V(0, 1, 0), d.negate());
+    h.gate.rotation.z = open ? .7 : 0;
   },
 
-  /* ============ REKAN KERJA ============ */
+  /* ============ REKAN ============ */
   buildFriend(){
     this.friend = new T.Group(); this.world.add(this.friend);
     const w = makeWorker(); this.friend.add(w); this.friend.arms = w.arms; this.friend.builtin = w;
@@ -453,10 +493,33 @@ AFRAME.registerComponent('rackfall', {
   },
   fSay(t, alert){ drawBubble(this.fc, t, alert); this.ft.needsUpdate = true; this.fBubble.visible = true; },
   faceTo(p){ const d = p.clone().sub(this.friend.position); this.fYaw = Math.atan2(d.x, d.z); },
-  poseFriend(mode, ts, k){
-    this.friend.rotation.y = angLerp(this.friend.rotation.y, this.fYaw, .12);
-    if (this.friend.rig) animateRig(this.friend.rig, mode, ts, k); else poseBuiltin(this.friend, mode, ts, k);
+  /* mode -> klip animasi (jika ada) atau gerakan kode yang dihaluskan */
+  poseFriend(mode, ts, k, dt){
+    const F = this.friend;
+    F.rotation.y = angLerp(F.rotation.y, this.fYaw, 1 - Math.exp(-dt * 6));
+    if (!F.rig){ poseBuiltin(F, mode, ts, k); return; }
+    const map = {inspect: 'periksa', command: 'bicara', spread: 'lompat', reach: 'lepasHook', idle: 'diam', panic: 'panik'};
+    const key = map[mode], act = F.acts && F.acts[key];
+    if (mode !== F.lastMode){ F.lastMode = mode; F.blendT = 0; }
+    F.blendT += dt;
+    const R = F.rig, saved = R.bones.map(b => b.quaternion.clone());
+    if (act){
+      if (F.curAct !== act){
+        if (F.curAct) F.curAct.stop();
+        act.reset(); act.setEffectiveWeight(1);
+        if (key === 'lompat' || key === 'lepasHook'){ act.setLoop(T.LoopOnce); act.clampWhenFinished = true; }
+        act.play(); F.curAct = act;
+      }
+      F.mixer.update(dt);
+      if (F.blendT < .5){ const a = 1 - Math.exp(-dt * 10); R.bones.forEach((b, i) => b.quaternion.copy(saved[i].slerp(b.quaternion, a))); }
+    } else {
+      if (F.curAct){ F.curAct.stop(); F.curAct = null; }
+      animateRig(R, mode, ts, k);
+      const a = 1 - Math.exp(-dt * 7);                     // haluskan gerakan kode
+      R.bones.forEach((b, i) => b.quaternion.copy(saved[i].slerp(b.quaternion, a)));
+    }
   },
+  jumpDur(){ const a = this.friend.acts && this.friend.acts.lompat; return a ? Math.min(3, Math.max(1.2, a.getClip().duration)) : 0; },
 
   /* ============ UI ============ */
   buildUI(){
@@ -472,13 +535,11 @@ AFRAME.registerComponent('rackfall', {
     this.bc = cv(900, 260); this.bt = tex(this.bc);
     this.bubble = new T.Mesh(new T.PlaneGeometry(.9, .26), new T.MeshBasicMaterial({map: this.bt, transparent: true, depthTest: false, toneMapped: false}));
     this.bubble.renderOrder = 997; this.bubble.position.set(0, .2, -.9); this.cam.object3D.add(this.bubble);
-    // vignette (tunnel vision)
     const vc = cv(512, 512), vx = vc.getContext('2d'), vg = vx.createRadialGradient(256, 256, 0, 256, 256, 256);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(.3, 'rgba(0,0,0,0)'); vg.addColorStop(.55, 'rgba(0,0,0,.8)'); vg.addColorStop(.7, 'rgba(0,0,0,1)'); vg.addColorStop(1, 'rgba(0,0,0,1)');
     vx.fillStyle = vg; vx.fillRect(0, 0, 512, 512);
     this.vigM = new T.MeshBasicMaterial({map: tex(vc), transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false});
     this.vig = new T.Mesh(new T.PlaneGeometry(1.4, 1.4), this.vigM); this.vig.position.z = -.3; this.vig.renderOrder = 990; this.cam.object3D.add(this.vig);
-    // darah
     this.oc = cv(512, 512); this.ot = tex(this.oc);
     this.overlay = new T.Mesh(new T.PlaneGeometry(1.1, 1.1), new T.MeshBasicMaterial({map: this.ot, transparent: true, depthTest: false, toneMapped: false}));
     this.overlay.renderOrder = 998; this.overlay.position.z = -.35; this.cam.object3D.add(this.overlay);
@@ -527,7 +588,6 @@ AFRAME.registerComponent('rackfall', {
     this.ot.needsUpdate = true;
   },
 
-  /* ============ INPUT ============ */
   bindInput(){
     document.querySelectorAll('.ctrl').forEach(c => {
       c.addEventListener('controllerconnected', () => { c._connected = true; });
@@ -569,12 +629,19 @@ AFRAME.registerComponent('rackfall', {
     document.body.classList.remove('loading'); setTimeout(() => { if (ov) ov.style.display = 'none'; }, 700);
     this.reset();
   },
+  /* muat GLB; cfg.file boleh berupa daftar -> dicoba berurutan */
   glb(cfg, name, done, fail){
-    if (!cfg || !cfg.file){ if (fail) fail(); return; }
+    const files = !cfg || !cfg.file ? [] : (Array.isArray(cfg.file) ? cfg.file.slice() : [cfg.file]);
+    if (!files.length){ if (fail) fail(); return; }
     if (!this._gl) this._gl = new T.GLTFLoader();
     const tr = this.track(name);
-    this._gl.load(cfg.file, g => { try { done(g); } catch(e){ console.error(e); if (fail) fail(); } tr.done(); },
-      x => { if (x && x.total) tr.prog(x.loaded / x.total); }, () => { console.log('[ASET] ' + name + ' tidak ditemukan'); if (fail) fail(); tr.done(); });
+    const next = () => {
+      const f = files.shift();
+      if (!f){ console.log('[ASET] ' + name + ' tidak ditemukan'); if (fail) fail(); tr.done(); return; }
+      this._gl.load(encodeURI(f), g => { try { g.file = f; done(g); console.log('[ASET] ' + name + ': ' + f + ', klip: ' + g.animations.map(a => a.name).join(', ')); } catch(e){ console.error(e); if (fail) fail(); } tr.done(); },
+        x => { if (x && x.total) tr.prog(x.loaded / x.total); }, () => next());
+    };
+    next();
   },
   loadAssets(){
     if (A.lantai && A.lantai.file){
@@ -583,18 +650,29 @@ AFRAME.registerComponent('rackfall', {
         t.repeat.set(A.lantai.ulang[0], A.lantai.ulang[1]); t.anisotropy = 8; this.floorMat.map = t; this.floorMat.color.set('#fff'); this.floorMat.needsUpdate = true; tr.done(); },
         undefined, () => tr.done());
     }
-    const fit = sc => { sc.updateMatrixWorld(true); let b = new T.Box3().setFromObject(sc), sz = new T.Vector3(); b.getSize(sz);
+    const fit = sc => { sc.updateMatrixWorld(true); let b = new T.Box3().setFromObject(sc, true), sz = new T.Vector3(); b.getSize(sz);
       sc.scale.multiplyScalar((A.pekerja.tinggi || 1.72) / Math.max(sz.y, 1e-6)); sc.updateMatrixWorld(true);
-      b = new T.Box3().setFromObject(sc); const c = new T.Vector3(); b.getCenter(c); sc.position.sub(V(c.x, b.min.y, c.z));
+      b = new T.Box3().setFromObject(sc, true); const c = new T.Vector3(); b.getCenter(c); sc.position.sub(V(c.x, b.min.y, c.z));
       sc.traverse(o => { o.frustumCulled = false; }); };
-    // rekan kerja
-    this.glb(A.pekerja, 'pekerja.glb (rekan)', g => {
-      fit(g.scene); this.friend.remove(this.friend.builtin); this.friend.add(g.scene);
-      this.friend.rig = makeRig(g.scene); this.friend.arms = null;
-      if (!this.friend.rig || this.friend.rig.found < 4){ this.friend.rig = null; }
+    // rekan kerja + klip animasi
+    this.glb(A.pekerja, 'pekerja (rekan)', g => {
+      fit(g.scene); const F = this.friend; F.remove(F.builtin); F.add(g.scene);
+      F.rig = makeRig(g.scene); F.arms = null;
+      if (!F.rig || F.rig.found < 4){ F.rig = null; return; }
+      F.acts = {};
+      if (g.animations.length){
+        F.mixer = new T.AnimationMixer(g.scene);
+        const want = A.pekerja.klip || {};
+        Object.keys(want).forEach(key => {
+          const nm = (want[key] || '').toLowerCase(); if (!nm) return;
+          const clip = g.animations.find(c => c.name.toLowerCase() === nm) || g.animations.find(c => c.name.toLowerCase().includes(nm));
+          if (clip) F.acts[key] = F.mixer.clipAction(fixClip(clip.clone(), F.rig));
+        });
+      }
+      console.log('[ASET] klip rekan terpakai: ' + (Object.keys(F.acts).join(', ') || 'tidak ada (gerakan kode)'));
     });
     // lengan operator
-    this.glb(A.pekerja, 'pekerja.glb (tangan)', g => {
+    this.glb(A.pekerja, 'pekerja (tangan)', g => {
       const root = new T.Group(); this.el.object3D.add(root); fit(g.scene); root.add(g.scene); root.updateMatrixWorld(true);
       const rig = setupFPRig(g.scene);
       if (!rig || !keepArmsOnly(g.scene, rig)){ root.parent.remove(root); this.fpMode = 'code'; return; }
@@ -619,14 +697,20 @@ AFRAME.registerComponent('rackfall', {
     let p = [s * .2, -.44, -.32], r = [-.3, -s * .12, -s * .35], c = .35, th = .3, ix = .35, world = null;
     if ((st === 'intro' || st === 'eval' || st === 'decide') && s > 0){ p = [.14, -.27, -.46]; r = [.1, .1, -.3]; c = .9; th = .7; ix = 0; }
     if (st === 'inspect'){ p = [s * .17, .12 + .02 * Math.sin(ts * 3 + s), -.45]; r = [1.1, 0, -s * .2]; c = .6; th = .5; ix = .5; }
-    if (st === 'opUnhook' && s > 0){ world = O_ANCHOR.clone().add(V(-.08, -.05, 0)); r = [.9, .2, 0]; c = .25 + .6 * this.unhookK; th = .6; ix = .7; }
+    if (st === 'opUnhook' && s > 0){
+      // raih -> genggam -> tarik ke bawah (mengikuti progres tombol)
+      const k = this.unhookK, reach = eio(cl(this.t / 1.0));
+      world = O_ANCHOR.clone().add(V(-.12, -.06 - .25 * cl((k - .7) / .3), .02)); r = [.9, .2, 0];
+      c = .2 + .7 * cl(k / .5); th = .3 + .5 * cl(k / .5); ix = .3 + .6 * cl(k / .4);
+      h._reach = reach;
+    }
     if (st === 'opWalk' || st === 'opLook'){ p = [s * .24, -.38, -.34]; r = [-.4, -s * .2, -s * .6]; }
-    if (st === 'opJump'){ p = [s * .32, -.12, -.38]; r = [.3, -s * .5, -s * .9]; c = .1; th = .1; ix = .1; }
+    if (st === 'opJump'){ const k = cl(this.t / .5); p = [s * (.24 + .1 * k), -.38 + .26 * k, -.36]; r = [-.4 + .7 * k, -s * .4 * k, -s * (.6 + .3 * k)]; c = .1; th = .1; ix = .1; }
     if (st === 'fall'){ p = [s * .22, .1, -.3]; r = [1.4, -s * .3, -s * .3]; c = .05; th = .05; ix = .05; }
     const walk = st === 'opWalk' ? 1 : 0;
     p[1] += Math.sin(ts * 1.6) * .004 + walk * Math.abs(Math.sin(ts * 5 + (s > 0 ? 0 : 1.57))) * .01;
     out.pos.set(p[0], p[1], p[2]).applyQuaternion(_cq).add(_cp);
-    if (world){ out.pos.lerp(world, eio(cl(this.t / 1.0))); }
+    if (world) out.pos.lerp(world, h._reach || 0);
     _qe.setFromEuler(_e.set(r[0], r[1], r[2])); out.quat.copy(_cq).multiply(_qe);
     out.c = c; out.t = th; out.i = ix;
   },
@@ -646,9 +730,9 @@ AFRAME.registerComponent('rackfall', {
       h.on = true;
       if (inVR){ if (!h.ctrl || !h.ctrl._connected){ h.on = false; h.init = false; return; } this.handPoseVR(h, out); }
       else this.handPoseDesktop(h, ts, out);
-      const k = inVR ? 1 : (h.init ? 1 - Math.exp(-dt * 10) : 1);
+      const k = inVR ? 1 : (h.init ? 1 - Math.exp(-dt * 8) : 1);
       h.pos.lerp(out.pos, k); h.quat.slerp(out.quat, k);
-      const kc = 1 - Math.exp(-dt * 12); h.curl += (out.c - h.curl) * kc; h.thumb += (out.t - h.thumb) * kc; h.index += (out.i - h.index) * kc;
+      const kc = 1 - Math.exp(-dt * 10); h.curl += (out.c - h.curl) * kc; h.thumb += (out.t - h.thumb) * kc; h.index += (out.i - h.index) * kc;
       h.init = true;
     });
     const hidden = this.fadeM.opacity > .7 || this.state === 'ground';
@@ -670,6 +754,7 @@ AFRAME.registerComponent('rackfall', {
       solveArm(S, palmC.clone().addScaledVector(fingerDir, -.075), pole, fingerDir, palm, h.curl * R.bend, h.thumb * R.bend, h.index * R.bend);
     });
   },
+  handWorld(side){ const h = this.hands.find(x => x.side === side); return h ? h.pos.clone() : null; },
 
   /* ============ ALUR CERITA ============ */
   reset(){
@@ -678,7 +763,7 @@ AFRAME.registerComponent('rackfall', {
     this.prevRig.copy(R.position); this.prevQ.copy(R.quaternion); this.vigK = 0;
     const lc = this.cam.components['look-controls']; if (lc && lc.yawObject && !this.el.is('vr-mode')){ lc.yawObject.rotation.y = 0; lc.pitchObject.rotation.x = 0; }
     this.friend.position.copy(F_START); this.fYaw = Math.atan2(1, 0); this.friend.rotation.set(0, this.fYaw, 0); this.fMode = 'inspect';
-    this.fHooked = true; this.oHooked = true;
+    this.fHooked = true; this.oHooked = true; this.fRope.init = false; this.oRope.init = false;
     this.bubble.visible = false; this.fBubble.visible = false; this.mark.visible = false;
     this.fadeM.opacity = 0; this.drips = []; this.splats = []; this.blood(0, 0);
     this.placePanel();
@@ -714,33 +799,42 @@ AFRAME.registerComponent('rackfall', {
     // ---------------- REKAN ----------------
     if (st === 'friendTalk'){ this.faceTo(R.position); this.fMode = 'command'; }
     if (st === 'friendUnhook'){
-      const k = eio(cl(this.t / 1.4)); F.position.lerpVectors(F_START, F_EDGE, k);
+      const k = eio(cl(this.t / 1.6)); F.position.lerpVectors(F_START, F_EDGE, k);
       this.fYaw = Math.atan2(F_ANCHOR.x - F.position.x, F_ANCHOR.z - F.position.z - .3);
-      this.fMode = 'reach'; this.fReach = cl((this.t - .9) / .6) * (this.t < 2.6 ? 1 : cl((3.2 - this.t) / .6));
-      if (this.t > 2.0 && this.fHooked){ this.fHooked = false; SND.clink(); }
-      if (this.t > 3.2){ this.go('friendJump'); this.fSay('Hup!'); this.faceTo(F_LAND.clone().add(V(1, 0, 0))); }
+      this.fMode = this.t > 1.2 && this.t < 3.4 ? 'reach' : 'idle';
+      this.fReach = cl((this.t - 1.2) / .7) * cl((3.4 - this.t) / .6);
+      if (this.t > 2.5 && this.fHooked){ this.fHooked = false; SND.clink(); }
+      if (this.t > 3.8){ this.go('friendJump'); this.fSay('Hup!'); this.fYaw = Math.atan2(1, 0); }
     }
     if (st === 'friendJump'){
-      this.fYaw = Math.atan2(1, 0);
-      if (this.t < .5){ F.position.copy(F_EDGE); F.position.y = H - .12 * sm(this.t / .5); this.fMode = 'idle'; }
-      else { const k = cl((this.t - .5) / .85); F.position.lerpVectors(F_EDGE, F_LAND, k); F.position.y = H + Math.sin(Math.PI * k) * .55; this.fMode = 'spread';
+      this.fYaw = Math.atan2(1, 0); this.fMode = 'spread';
+      const D = this.jumpDur(), pre = D ? .35 * D : .5, fl = D ? .4 * D : .85, end = pre + fl + (D ? .6 * D - .4 * D + .3 : .9);
+      if (this.t < pre){ F.position.copy(F_EDGE); if (!D) F.position.y = H - .12 * sm(this.t / pre); }
+      else { const k = cl((this.t - pre) / fl); F.position.lerpVectors(F_EDGE, F_LAND, sm(k)); F.position.y = H + Math.sin(Math.PI * k) * .5;
         if (k >= 1 && !this.flags.fl){ this.flags.fl = 1; SND.land(); } }
-      if (this.t > 2.2){ this.go('friendWait'); this.fSay('Ayo, gampang!\nLompat saja!'); SND.say('Ayo, gampang. Lompat saja!'); }
+      if (this.t > Math.max(end, pre + fl + .9)){ this.go('friendWait'); this.fSay('Ayo, gampang!\nLompat saja!'); SND.say('Ayo, gampang. Lompat saja!'); }
     }
-    if (st === 'friendWait' || st === 'decide' || st === 'opUnhook' || st === 'opWalk' || st === 'opLook' || st === 'opJump'){
-      this.faceTo(R.position); this.fMode = st === 'opJump' ? 'idle' : 'command';
-    }
+    if (['friendWait', 'decide', 'opUnhook', 'opWalk', 'opLook'].includes(st)){ this.faceTo(R.position); this.fMode = 'command'; }
+    if (st === 'opJump'){ this.faceTo(R.position); this.fMode = 'idle'; }
     if (st === 'fall' || st === 'ground'){ this.fMode = 'panic'; }
-    this.poseFriend(this.fMode, ts, this.fMode === 'reach' ? this.fReach : (this.fMode === 'spread' ? 1 : 0));
+    this.poseFriend(this.fMode, ts, this.fMode === 'reach' ? this.fReach : 0, dt);
     if (this.fBubble.visible){ this.fBubble.position.copy(fHead).add(V(0, .45, 0)); const cp = new T.Vector3(); this.cam.object3D.getWorldPosition(cp); this.fBubble.lookAt(cp); }
 
-    // tali lanyard
-    const fWaist = F.position.clone().add(V(0, .95, 0));
-    if (this.fHooked) this.setRope(this.fRope, fWaist, F_ANCHOR); else this.setRope(this.fRope, fWaist, fWaist.clone().add(V(.05, -.5, .05)));
+    // ---------------- LANYARD (tali melengkung + snap hook) ----------------
+    const yawF = F.rotation.y, back = V(-Math.sin(yawF), 0, -Math.cos(yawF));
+    const fDring = F.position.clone().add(V(0, A.pekerja.tinggiDRing || 1.32, 0)).addScaledVector(back, .14);
+    if (this.fHooked){ this.fRope.step(fDring, F_ANCHOR.clone().add(V(0, -.07, 0)), dt); this.placeHook(this.fHook, F_ANCHOR.clone().add(V(0, -.09, 0)), fDring, false); }
+    else { this.fRope.step(fDring, null, dt); const e = this.fRope.end(); this.placeHook(this.fHook, e, this.fRope.p[this.fRope.n - 2], false); }
     this.cam.object3D.getWorldPosition(_cp);
-    const oWaist = V(_cp.x, R.position.y + 1.0, _cp.z).add(V(.15, 0, .12));
-    if (this.oHooked) this.setRope(this.oRope, oWaist, O_ANCHOR); else this.setRope(this.oRope, oWaist, oWaist.clone().add(V(.05, -.5, .05)));
-    this.oRope.visible = this.oRope.hook.visible = st !== 'ground';
+    const oDring = V(_cp.x, R.position.y + 1.25, _cp.z).add(V(.2, 0, .12));
+    if (this.oHooked){
+      const open = st === 'opUnhook' && this.unhookK > .35;
+      this.oRope.step(oDring, O_ANCHOR.clone().add(V(0, -.07, 0)), dt); this.placeHook(this.oHook, O_ANCHOR.clone().add(V(0, -.09, 0)), oDring, open);
+    } else if (st === 'opUnhook' && this.t - (this.flags.uh || 0) < .8){
+      const hp = this.handWorld(1) || O_ANCHOR; this.oRope.step(oDring, hp, dt); this.placeHook(this.oHook, hp, oDring, true);
+    } else { this.oRope.step(oDring, null, dt); const e = this.oRope.end(); this.placeHook(this.oHook, e, this.oRope.p[this.oRope.n - 2], false); }
+    const showO = st !== 'ground' && st !== 'fall';
+    this.oRope.mesh.visible = this.oHook.visible = showO;
 
     // ---------------- OPERATOR ----------------
     if (st === 'inspect'){
@@ -750,8 +844,8 @@ AFRAME.registerComponent('rackfall', {
     }
     if (st === 'friendTalk'){
       this.aim(fHead, .05);
-      if (this.t > 2.6 && !this.flags.t2){ this.flags.t2 = 1; this.fSay('Lewat celah ini saja,\nlompat, dekat kok!'); SND.say('Lewat celah ini saja, lompat, dekat kok!'); }
-      if (this.t > 5.2){ this.go('friendUnhook'); this.fSay('Lepas hook dulu...'); }
+      if (this.t > 2.8 && !this.flags.t2){ this.flags.t2 = 1; this.fSay('Lewat celah ini saja,\nlompat, dekat kok!'); SND.say('Lewat celah ini saja, lompat, dekat kok!'); }
+      if (this.t > 5.6){ this.go('friendUnhook'); this.fSay('Lepas hook dulu...'); }
     }
     if (st === 'friendUnhook' || st === 'friendJump') this.aim(F.position.clone().add(V(0, 1.1, 0)), .05);
     if (st === 'friendWait'){
@@ -767,7 +861,7 @@ AFRAME.registerComponent('rackfall', {
     if (st === 'decide') this.aim(fHead, .03);
     if (st === 'opUnhook'){
       this.aim(O_ANCHOR, .06);
-      if (this.holding()){ this.unhookK = Math.min(1, this.unhookK + dt / 1.3); }
+      if (this.t > .8 && this.holding()) this.unhookK = Math.min(1, this.unhookK + dt / 1.5);
       if (this.unhookK >= 1 && this.oHooked){ this.oHooked = false; SND.clink(); this.think('"Hook terlepas...\ntidak ada pengaman (0% tie-off)"'); this.flags.uh = this.t; }
       if (!this.oHooked && this.t - this.flags.uh > 2.2){ this.go('opWalk'); this.from = R.position.clone(); }
     }
@@ -784,8 +878,8 @@ AFRAME.registerComponent('rackfall', {
     }
     if (st === 'opJump'){
       this.aim(V(RB.x0 + .5, H + .1, O_SHORT.z), .08);
-      if (this.t < .45){ R.position.copy(O_EDGE); R.position.y = H - .14 * sm(this.t / .45); }
-      else { const k = cl((this.t - .45) / .7); R.position.lerpVectors(O_EDGE, O_SHORT, sm(k)); R.position.y = H + Math.sin(Math.PI * k * .9) * .32 - (k > .8 ? (k - .8) * 1.2 : 0);
+      if (this.t < .5){ R.position.copy(O_EDGE); R.position.y = H - .18 * sm(this.t / .5); }      // ancang-ancang (jongkok)
+      else { const k = cl((this.t - .5) / .7); R.position.lerpVectors(O_EDGE, O_SHORT, sm(k)); R.position.y = H - .18 * (1 - sm(cl(k * 3))) + Math.sin(Math.PI * k * .9) * .32 - (k > .8 ? (k - .8) * 1.2 : 0);
         if (k >= 1){ this.go('fall'); SND.wind(); this.fSay('AWAS!!!', true); this.fallFrom = R.position.clone(); } }
     }
     if (st === 'fall'){
@@ -830,7 +924,7 @@ AFRAME.registerComponent('rackfall', {
     }
     if (st === 'eval' && this.fadeM.opacity > 0) this.fadeM.opacity = Math.max(0, this.fadeM.opacity - dt * 1.2);
 
-    // ---------------- VIGNETTE (tunnel vision) ----------------
+    // ---------------- VIGNETTE ----------------
     const sp = R.position.distanceTo(this.prevRig) / Math.max(dt, 1e-3), rot = this.prevQ.angleTo(R.quaternion) / Math.max(dt, 1e-3);
     this.prevRig.copy(R.position); this.prevQ.copy(R.quaternion);
     let tgt = cl((sp - .05) / .5) + cl(rot * .5);
