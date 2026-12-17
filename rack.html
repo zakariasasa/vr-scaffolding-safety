@@ -46,7 +46,7 @@ window.ASET = {
   pekerja: { file: ['models/pekerja_harness.glb'], tinggi: 1.72,
              // nama klip animasi di dalam file GLB (huruf besar/kecil tidak berpengaruh)
              klip: { periksa: 'Periksa', bicara: 'Bicara', lompat: 'Lompat', lepasHook: 'LepasHook', diam: 'Diam', panik: 'Panik' },
-             tinggiDRing: 1.32 },   // tinggi titik kait lanyard di punggung harness (meter)
+             tinggiDRing: 1.32, lompat: { mulai: 0.35, lama: 0.4 } },
 
   tinggiKerja: 8,      // tinggi posisi pemeriksaan (meter)
   celah:       1.2,    // lebar celah antar rack (meter)
@@ -808,7 +808,7 @@ AFRAME.registerComponent('rackfall', {
     }
     if (st === 'friendJump'){
       this.fYaw = Math.atan2(1, 0); this.fMode = 'spread';
-      const D = this.jumpDur(), pre = D ? .35 * D : .5, fl = D ? .4 * D : .85, end = pre + fl + (D ? .6 * D - .4 * D + .3 : .9);
+            const D = this.jumpDur(), J = A.pekerja.lompat || {mulai: .35, lama: .4}, pre = D ? J.mulai * D : .5, fl = D ? J.lama * D : .85, end = D ? D + .3 : pre + fl + .9;
       if (this.t < pre){ F.position.copy(F_EDGE); if (!D) F.position.y = H - .12 * sm(this.t / pre); }
       else { const k = cl((this.t - pre) / fl); F.position.lerpVectors(F_EDGE, F_LAND, sm(k)); F.position.y = H + Math.sin(Math.PI * k) * .5;
         if (k >= 1 && !this.flags.fl){ this.flags.fl = 1; SND.land(); } }
