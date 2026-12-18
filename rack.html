@@ -34,6 +34,8 @@ window.showErr = function(t, x){ var s = function(){ var b = document.getElement
 window.addEventListener('error', function(e){ if (e.message) window.showErr('Terjadi error pada program', e.message + (e.lineno ? ' (baris ' + e.lineno + ')' : '')); });
 </script>
 <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+<!-- perpustakaan gerakan pekerja (edit lewat editor-gerakan.html) -->
+<script src="gerakan.js"></script>
 
 <script>
 /* =====================================================================
@@ -42,11 +44,17 @@ window.addEventListener('error', function(e){ if (e.message) window.showErr('Ter
 window.ASET = {
   lantai:  { file: 'lantai.png', ulang: [6, 10] },
 
-  // Pekerja (rekan & tangan operator). Dicoba berurutan: file pertama yang ada dipakai.
-  pekerja: { file: ['models/pekerja_harness.glb'], tinggi: 1.72,
-             // nama klip animasi di dalam file GLB (huruf besar/kecil tidak berpengaruh)
-             klip: { periksa: 'Periksa', bicara: 'Bicara', lompat: 'Lompat', lepasHook: 'LepasHook', diam: 'Diam', panik: 'Panik' },
-             tinggiDRing: 1.32, lompat: { mulai: 0.35, lama: 0.4 } },
+  // Model pekerja (rekan & tangan operator). Dicoba berurutan, file pertama yang ada dipakai.
+  // Animasi di dalam file GLB TIDAK dipakai; semua gerakan diambil dari gerakan.js
+  pekerja: { file: ['models/pekerja_harness.glb', 'models/pekerja.glb'], tinggi: 1.72,
+             tinggiDRing: 1.32 },   // tinggi titik kait lanyard di punggung harness (meter)
+
+  // Nama gerakan (dari gerakan.js) untuk tiap adegan rekan
+  gerakan: { periksa: 'periksa', mengajak: 'ajak', menunggu: 'bicara', lepasHook: 'lepasHook',
+             lompat: 'lompat', diam: 'diam', panik: 'panik' },
+
+  // Waktu lompatan rekan (detik) - samakan dengan keyframe 'lompat' di gerakan.js
+  lompat: { lepasLandas: 0.55, mendarat: 1.40, selesai: 2.4 },
 
   tinggiKerja: 8,      // tinggi posisi pemeriksaan (meter)
   celah:       1.2,    // lebar celah antar rack (meter)
@@ -59,10 +67,12 @@ window.TANGAN = { arahTekuk: 1, turunBahu: 0.22 };
 
 <script>
 /* =====================================================================
-   SIMULASI K3 VR - MODUL 03 : JATUH DARI KETINGGIAN (RACK ASRS)  V2
+   SIMULASI K3 VR - MODUL 03 : JATUH DARI KETINGGIAN (RACK ASRS)  V3
    ===================================================================== */
 const T = THREE;
 const A = Object.assign({}, window.ASET || {});
+const GM = Object.assign({periksa: 'periksa', mengajak: 'ajak', menunggu: 'bicara', lepasHook: 'lepasHook', lompat: 'lompat', diam: 'diam', panik: 'panik'}, A.gerakan || {});
+const LJ = Object.assign({lepasLandas: .55, mendarat: 1.4, selesai: 2.4}, A.lompat || {});
 const HCFG = Object.assign({arahTekuk: 1, turunBahu: .22}, window.TANGAN || {});
 const H = A.tinggiKerja || 8, GAP = A.celah || 1.2, BR = A.kecerahan || 1;
 const TOP = H + 4.6, DEPTH = 1.6, PITCH = 1.4;
@@ -130,30 +140,39 @@ Bars.prototype.build = function(parent){
   this.L.forEach((arr, mat) => { const im = new T.InstancedMesh(BOX, mat, arr.length); arr.forEach((m, i) => im.setMatrixAt(i, m)); im.frustumCulled = false; parent.add(im); });
 };
 
-/* ---------------- PEKERJA BAWAAN ---------------- */
+/* ---------------- PEKERJA BAWAAN (manekin bertulang, jika GLB gagal) ---------------- */
 function makeWorker(){
-  const g = new T.Group();
-  const suit = M('#2aa59a', {roughness: .8}), skin = M('#c99a74'), black = M('#1d2023'), white = M('#f2f2f0', {roughness: .35}), belt = M('#e8c21e');
-  [-.1, .1].forEach(sx => { box(g, black, .13, .1, .27, sx, .05, .03); const l = new T.Mesh(CYL, suit); l.scale.set(.075, .8, .075); l.position.set(sx, .5, 0); g.add(l); });
-  box(g, suit, .42, .62, .25, 0, 1.22, 0); box(g, belt, .44, .06, .27, 0, .98, 0);
-  const h = new T.Mesh(SPH, skin); h.scale.set(.11, .125, .115); h.position.set(0, 1.7, 0); g.add(h);
-  const hel = new T.Mesh(new T.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), white); hel.scale.set(.14, .12, .15); hel.position.set(0, 1.74, 0); g.add(hel);
-  g.arms = [];
-  [-1, 1].forEach(s => { const a = new T.Group(); a.position.set(s * .26, 1.5, 0);
-    const u = new T.Mesh(CYL, suit); u.scale.set(.058, .58, .058); u.position.y = -.29; a.add(u);
-    const gl = new T.Mesh(SPH, M('#555')); gl.scale.set(.05, .06, .05); gl.position.y = -.6; a.add(gl); g.add(a); g.arms.push(a); });
-  return g;
+  const root = new T.Group();
+  const suit = M('#2aa59a', {roughness: .8}), skin = M('#c99a74'), glove = M('#333'), belt = M('#e8c21e'), wh = M('#f2f2f0', {roughness: .35});
+  const B = (n, p, x, y, z) => { const b = new T.Bone(); b.name = 'mixamorig:' + n; b.position.set(x, y, z); p.add(b); return b; };
+  const seg = (b, l, d, r, m) => { const g = new T.Mesh(new T.CylinderGeometry(r * .85, r, l, 12), m); d = d.clone().normalize(); g.position.copy(d.clone().multiplyScalar(l / 2)); g.quaternion.setFromUnitVectors(V(0, 1, 0), d); b.add(g); };
+  const hips = B('Hips', root, 0, .95, 0), sp = B('Spine', hips, 0, .1, 0), sp1 = B('Spine1', sp, 0, .15, 0), sp2 = B('Spine2', sp1, 0, .15, 0);
+  const tor = new T.Mesh(new T.BoxGeometry(.38, .5, .22), suit); tor.position.y = .22; sp.add(tor);
+  hips.add(new T.Mesh(new T.BoxGeometry(.4, .06, .24), belt));
+  const neck = B('Neck', sp2, 0, .15, 0), head = B('Head', neck, 0, .08, 0); B('HeadTop_End', head, 0, .22, 0);
+  const hm = new T.Mesh(new T.SphereGeometry(.11, 16, 12), skin); hm.position.y = .1; head.add(hm);
+  const hl = new T.Mesh(new T.SphereGeometry(.13, 16, 8, 0, 6.3, 0, 1.6), wh); hl.position.y = .13; head.add(hl);
+  [['Right', -1], ['Left', 1]].forEach(([n, g]) => {
+    const sh = B(n + 'Shoulder', sp2, g * .06, .1, 0), a = B(n + 'Arm', sh, g * .12, 0, 0), f = B(n + 'ForeArm', a, g * .28, 0, 0), hd = B(n + 'Hand', f, g * .26, 0, 0);
+    seg(a, .28, V(g, 0, 0), .05, suit); seg(f, .26, V(g, 0, 0), .042, suit);
+    const p = new T.Mesh(new T.BoxGeometry(.09, .028, .085), glove); p.position.x = g * .045; hd.add(p);
+    [['Index', .03], ['Middle', 0], ['Ring', -.025], ['Pinky', -.045]].forEach(([q, z]) => { let b = B(n + 'Hand' + q + '1', hd, g * .09, 0, z);
+      for (let k = 1; k <= 3; k++){ seg(b, .018, V(g, 0, 0), .01, glove); b = B(n + 'Hand' + q + (k + 1), b, g * .018, 0, 0); } });
+    const u = B(n + 'UpLeg', hips, g * .1, -.05, 0), l = B(n + 'Leg', u, 0, -.43, 0), ft = B(n + 'Foot', l, 0, -.42, 0); B(n + 'ToeBase', ft, 0, -.05, .12);
+    seg(u, .43, V(0, -1, 0), .07, suit); seg(l, .42, V(0, -1, 0), .055, suit);
+    const sh2 = new T.Mesh(new T.BoxGeometry(.1, .06, .24), glove); sh2.position.set(0, -.03, .06); ft.add(sh2);
+  });
+  return root;
 }
 
 /* =====================================================================
-   RIG TULANG
+   LENGAN OPERATOR (first person) - mengikuti controller / animasi kamera
    ===================================================================== */
-const _va = new T.Vector3(), _vb = new T.Vector3(), _q1 = new T.Quaternion(), _q2 = new T.Quaternion(), _q3 = new T.Quaternion(), _qh = new T.Quaternion();
+const _va = new T.Vector3(), _vb = new T.Vector3(), _q1 = new T.Quaternion(), _q2 = new T.Quaternion(), _q3 = new T.Quaternion();
 function boneNorm(n){ return (n || '').toLowerCase().replace(/mixamorig\d*/g, '').replace(/[^a-z0-9]/g, ''); }
 function makeRig(root){
   const bones = []; root.traverse(o => { if (o.isBone) bones.push(o); });
   if (!bones.length) return null;
-  root.updateMatrixWorld(true);
   const find = (list, excl) => { for (const c of list){ const b = bones.find(b => { const n = boneNorm(b.name); return n.endsWith(c) && !excl.some(e => n.includes(e)); }); if (b) return b; } return null; };
   const exArm = ['fore', 'lower', 'twist', 'hand', 'shoulder', 'clav'], exHand = ['index', 'thumb', 'middle', 'ring', 'pinky', 'finger'];
   const fc = b => b ? b.children.find(c => c.isBone) || null : null;
@@ -163,52 +182,10 @@ function makeRig(root){
     foreR: find(['rightforearm', 'rightlowerarm', 'forearmr', 'lowerarmr', 'lowarmr', 'rforearm', 'elbowr'], ['twist']),
     foreL: find(['leftforearm', 'leftlowerarm', 'forearml', 'lowerarml', 'lowarml', 'lforearm', 'elbowl'], ['twist']),
     handR: find(['righthand', 'handr', 'rhand', 'wristr'], exHand),
-    handL: find(['lefthand', 'handl', 'lhand', 'wristl'], exHand),
-    shR:   find(['rightshoulder', 'shoulderr', 'rshoulder', 'rightclavicle', 'clavicler'], []),
-    shL:   find(['leftshoulder', 'shoulderl', 'lshoulder', 'leftclavicle', 'claviclel'], []),
-    spine: find(['spine2', 'chest', 'spine1', 'upperchest', 'spine'], []),
-    spineLow: find(['spine', 'spine1'], ['2', 'upper']),
-    neck:  find(['neck'], ['end', 'top']),
-    head:  find(['head'], ['end', 'top']),
-    hips:  find(['hips', 'pelvis', 'root'], []) };
-  if (r.spineLow === r.spine) r.spineLow = null;
+    handL: find(['lefthand', 'handl', 'lhand', 'wristl'], exHand) };
   r.handR = r.handR || fc(r.foreR); r.handL = r.handL || fc(r.foreL);
   r.foreR = r.foreR || fc(r.armR);  r.foreL = r.foreL || fc(r.armL);
   r.found = ['armR', 'armL', 'foreR', 'foreL', 'handR', 'handL'].filter(k => r[k]).length;
-
-  // deteksi sumbu tekuk jari otomatis agar tangan tidak terbuka kaku saat berbicara
-  const wp = b => b.getWorldPosition(new T.Vector3());
-  r.fingers = {};
-  [['R', -1], ['L', 1]].forEach(([k, s]) => {
-    const Hd = r['hand' + k], list = [];
-    if (!Hd){ r.fingers[s] = list; return; }
-    const kids = Hd.children.filter(c => c.isBone);
-    const thumbRoot = kids.find(c => boneNorm(c.name).includes('thumb'));
-    const midRoot = kids.find(c => boneNorm(c.name).includes('middle')) || kids.find(c => boneNorm(c.name).includes('index'));
-    if (!thumbRoot || !midRoot){ r.fingers[s] = list; return; }
-    const fDir = wp(midRoot).sub(wp(Hd)).normalize();
-    const tDir = wp(thumbRoot).sub(wp(Hd)).normalize();
-    const palmDir = (s > 0 ? new T.Vector3().crossVectors(fDir, tDir) : new T.Vector3().crossVectors(tDir, fDir)).normalize();
-    if (palmDir.lengthSq() < 1e-6){ r.fingers[s] = list; return; }
-    Hd.traverse(b => {
-      if (!b.isBone || b === Hd) return;
-      const c = b.children.find(x => x.isBone); if (!c) return;
-      const dir = wp(c).sub(wp(b)); if (dir.lengthSq() < 1e-10) return; dir.normalize();
-      const n = boneNorm(b.name), isThumb = n.includes('thumb');
-      const refPalm = isThumb ? fDir : palmDir;
-      const axisW = new T.Vector3().crossVectors(dir, refPalm);
-      if (axisW.lengthSq() < 1e-6) return; axisW.normalize();
-      list.push({
-        b: b,
-        axis: axisW.applyQuaternion(b.getWorldQuaternion(new T.Quaternion()).invert()),
-        isThumb: isThumb,
-        isIndex: n.includes('index'),
-        isRing: n.includes('ring'),
-        isPinky: n.includes('pinky')
-      });
-    });
-    r.fingers[s] = list;
-  });
   return r;
 }
 function aimBone(bone, child, dirW){
@@ -223,148 +200,6 @@ function turnBone(bone, axisW, ang){
   bone.updateWorldMatrix(true, false); _q1.setFromAxisAngle(axisW, ang); bone.parent.getWorldQuaternion(_q2);
   _q3.copy(_q2).invert().multiply(_q1).multiply(_q2); bone.quaternion.premultiply(_q3); bone.updateWorldMatrix(false, true);
 }
-function curlFingers(r, g, amt){
-  const list = r.fingers && r.fingers[g];
-  if (!list || !list.length || !amt) return;
-  list.forEach(f => {
-    const k = f.isThumb ? .45 : (f.isIndex ? .78 : (f.isRing ? 1.15 : (f.isPinky ? 1.28 : 1.0)));
-    const ang = amt * k;
-    if (ang) f.b.quaternion.multiply(_q1.setFromAxisAngle(f.axis, ang));
-  });
-}
-/* gerakan cadangan lewat kode (dipakai jika klip animasi tidak ada) */
-function animateRig(r, mode, t, k){
-  r.bones.forEach((b, i) => b.quaternion.copy(r.rest[i]));
-  const holder = r.root.parent; if (!holder) return;
-  holder.updateWorldMatrix(true, true); holder.getWorldQuaternion(_qh);
-  const Mv = (x, y, z) => V(x, y, z).applyQuaternion(_qh).normalize();
-  const up = Mv(0, 1, 0), side = Mv(1, 0, 0), fwd = Mv(0, 0, 1);
-  const arm = (g, u, f) => { const A_ = g < 0 ? r.armR : r.armL, F = g < 0 ? r.foreR : r.foreL, Hd = g < 0 ? r.handR : r.handL; aimBone(A_, F, u); aimBone(F, Hd, f); };
-  const S = (g, x, y, z) => Mv(g * x, y, z);
-  const headMove = (nod, tilt, yaw) => {
-    if (r.neck){
-      turnBone(r.neck, side, nod * .35); turnBone(r.neck, fwd, tilt * .35); turnBone(r.neck, up, yaw * .35);
-      turnBone(r.head, side, nod * .65); turnBone(r.head, fwd, tilt * .65); turnBone(r.head, up, yaw * .65);
-    } else {
-      turnBone(r.head, side, nod); turnBone(r.head, fwd, tilt); turnBone(r.head, up, yaw);
-    }
-  };
-  if (mode === 'inspect'){
-    const w = Math.sin(t * 2.4); turnBone(r.head, side, -.45);
-    [-1, 1].forEach(g => arm(g, S(g, .3, 1, .25), S(g, .08 + .06 * w * g, 1, .35)));
-  } else if (mode === 'command'){
-    // ritme bicara organik berlapis (ada jeda & perpindahan penekanan antar tangan)
-    const slow = Math.sin(t * .55);
-    const breath = Math.sin(t * 1.55);
-    const phrase = sm(cl(Math.sin(t * .62) * .85 + .5));
-    const beatR = sm(cl((Math.sin(t * 2.1) + Math.sin(t * .85 + 1.4)) * .45 + .5));
-    const beatL = sm(cl((Math.sin(t * 1.85 + 1.8) + Math.sin(t * .72 + .3)) * .42 + .45));
-    const actL = .25 + .65 * phrase;
-
-    // pinggul, torso, bahu, & kepala bergerak halus terlebih dahulu
-    turnBone(r.hips, up, .055 * slow);
-    turnBone(r.hips, fwd, .022 * Math.sin(t * .55 + .6));
-    turnBone(r.spineLow, up, -.035 * slow);
-    turnBone(r.spineLow, side, .022 + .014 * breath);
-    turnBone(r.spine, up, -.045 * slow + .035 * Math.sin(t * .9));
-    turnBone(r.spine, side, .028 + .032 * beatR + .016 * breath);
-    turnBone(r.spine, fwd, -.02 * slow);
-    turnBone(r.shR, fwd, -(.02 * breath + .04 * beatR));
-    turnBone(r.shL, fwd, .02 * breath + .025 * beatL * phrase);
-    headMove(
-      .02 + .05 * Math.sin(t * 2.1 + .3) * (.35 + .65 * beatR) + .015 * breath,
-      .065 * Math.sin(t * .78 + 1.1),
-      .085 * Math.sin(t * .48 + .4)
-    );
-
-    // tangan kanan dominan: gestur terbuka di depan dada bawah (tidak menutupi wajah)
-    const fR = S(-1, .06 + .14 * phrase + .10 * Math.sin(t * 1.6), -.04 + .24 * beatR + .06 * Math.sin(t * 2.2), .92 + .05 * beatR);
-    arm(-1, S(-1, .22 + .08 * beatR + .05 * phrase, -.82 + .14 * beatR + .05 * Math.sin(t * 1.3), .28 + .18 * beatR + .08 * Math.sin(t * .9)), fR);
-    turnBone(r.handR, fR, .35 + .25 * beatR);
-    turnBone(r.handR, side, -.14 * beatR + .06 * Math.sin(t * 2.1 + .5));
-    curlFingers(r, -1, .38 - .14 * beatR);
-
-    // tangan kiri pendukung: lebih rendah, santai & asimetris
-    const fL = S(1, .05 + .15 * actL + .06 * Math.sin(t * 1.4 + 1.1), -.42 + .42 * actL + .15 * beatL, .85 + .08 * actL);
-    arm(1, S(1, .20 + .05 * actL + .03 * beatL, -.94 + .16 * actL + .06 * beatL, .12 + .24 * actL + .08 * beatL), fL);
-    turnBone(r.handL, fL, -(.30 + .22 * actL * beatL));
-    turnBone(r.handL, side, -.10 * beatL * actL + .05 * Math.sin(t * 1.8 + 1.4));
-    curlFingers(r, 1, .42 - .12 * actL * beatL);
-  } else if (mode === 'beckon'){
-    // posisi menunggu santai: sesekali mengangkat tangan kanan memberi isyarat "ayo"
-    const breath = Math.sin(t * 1.45);
-    const slow = Math.sin(t * .48 + .8);
-    const inv = Math.pow(sm(cl(Math.sin(t * .72) * .85 + .15)), 2);
-    const wave = Math.sin(t * 2.9);
-
-    turnBone(r.hips, up, .05 * slow);
-    turnBone(r.spineLow, up, -.03 * slow);
-    turnBone(r.spineLow, side, .015 + .012 * breath);
-    turnBone(r.spine, side, .018 + .02 * inv + .014 * breath);
-    turnBone(r.spine, up, -.03 * slow);
-    turnBone(r.shR, fwd, -(.018 * breath + .035 * inv));
-    turnBone(r.shL, fwd, .018 * breath);
-    headMove(
-      .018 + .045 * inv * Math.sin(t * 2.2) + .012 * breath,
-      .045 * Math.sin(t * .6 + .3),
-      .07 * Math.sin(t * .42 + 1.0)
-    );
-
-    const fR = S(-1, .08 + .1 * inv, -.62 + (.78 + .18 * wave) * inv, .52 + .40 * inv);
-    arm(-1, S(-1, .19 + .07 * inv, -.96 + .20 * inv, .10 + .28 * inv), fR);
-    turnBone(r.handR, fR, .22 + .32 * inv);
-    turnBone(r.handR, side, -.12 * inv * wave);
-    curlFingers(r, -1, .42 - .12 * inv);
-
-    const fL = S(1, .06, -.68 + .06 * breath, .48);
-    arm(1, S(1, .18, -.97, .08), fL);
-    turnBone(r.handL, fL, -.2);
-    curlFingers(r, 1, .44);
-  } else if (mode === 'reach'){
-    const kk = k || 0;
-    arm(-1, S(-1, .17, -1, .05).lerp(S(-1, .25, 1, .4), kk).normalize(), S(-1, .07, -1, .2).lerp(S(-1, .15, 1, .5), kk).normalize());
-    arm(1, S(1, .17, -1, .03), S(1, .07, -1, .2));
-    turnBone(r.head, side, -.3 * kk);
-  } else if (mode === 'spread'){
-    [-1, 1].forEach(g => arm(g, S(g, 1, .25, .15), S(g, 1, .3, .2)));
-  } else if (mode === 'panic'){
-    const j = Math.sin(t * 22) * .12; [-1, 1].forEach(g => arm(g, S(g, .7, .75 + j, .3), S(g, .3, 1, .15 + j)));
-  } else {
-    const b = Math.sin(t * 1.7); [-1, 1].forEach(g => { arm(g, S(g, .17, -1, .03), S(g, .07, -1, .2 + .04 * b)); curlFingers(r, g, .42); });
-    turnBone(r.head, up, .15 * Math.sin(t * .5)); turnBone(r.spine, side, .02 * b);
-  }
-}
-function poseBuiltin(w, mode, t, k){
-  const a = w.arms; if (!a) return;
-  a.forEach(x => x.rotation.set(0, 0, 0));
-  if (mode === 'inspect'){ a[0].rotation.set(Math.PI * .92, 0, .1 + .05 * Math.sin(t * 2.4)); a[1].rotation.set(Math.PI * .9, 0, -.1); }
-  else if (mode === 'command'){
-    const wv = Math.sin(t * 2.1), p = (Math.sin(t * .7) + 1) * .5;
-    a[0].rotation.set(.65 + .25 * wv, 0, .12 + .08 * p);
-    a[1].rotation.set(.25 + .2 * p * Math.sin(t * 1.7 + 1.2), 0, -.12 - .06 * p);
-  } else if (mode === 'beckon'){
-    const inv = sm(cl(Math.sin(t * .75) * .9));
-    a[0].rotation.set(.2 + .55 * inv + .12 * inv * Math.sin(t * 3.0), 0, .12);
-    a[1].rotation.set(.1 + .05 * Math.sin(t * 1.5), 0, -.1);
-  } else if (mode === 'reach'){ a[0].rotation.set(Math.PI * .9 * (k || 0), 0, .2); }
-  else if (mode === 'spread'){ a[0].rotation.z = 1.4; a[1].rotation.z = -1.4; }
-  else if (mode === 'panic'){ a[0].rotation.set(2.4, 0, .7); a[1].rotation.set(2.4, 0, -.7); }
-}
-/* klip Mixamo: kunci posisi pinggul (in place) & sesuaikan satuan cm/m */
-function fixClip(clip, rig){
-  const hips = rig.hips || rig.bones[0]; if (!hips) return clip;
-  const rx = hips.position.x, ry = hips.position.y, rz = hips.position.z;
-  clip.tracks = clip.tracks.filter(tr => !tr.name.endsWith('.scale'));
-  clip.tracks.forEach(tr => {
-    if (tr.name.split('.')[0] !== hips.name || !tr.name.endsWith('.position')) return;
-    const v = tr.values, y0 = v[1], k = Math.abs(y0) > 1e-4 ? ry / y0 : 1;
-    for (let i = 0; i < v.length; i += 3){ v[i] = rx; v[i + 1] = ry + (v[i + 1] - y0) * k; v[i + 2] = rz; }
-  });
-  clip.tracks = clip.tracks.filter(tr => !(tr.name.endsWith('.position') && tr.name.split('.')[0] !== hips.name));
-  return clip;
-}
-
-/* ---- lengan first person ---- */
 function keepArmsOnly(model, rig){
   const keep = new Set(); [rig.armL, rig.armR].forEach(a => a.traverse(b => { if (b.isBone) keep.add(b); }));
   let kept = 0;
@@ -436,7 +271,7 @@ function makeFallbackHand(side){
   return root;
 }
 
-/* ---------------- SNAP HOOK & TALI (lebih realistis) ---------------- */
+/* ---------------- SNAP HOOK & TALI LANYARD ---------------- */
 function makeSnapHook(){
   const g = new T.Group(), steel = M('#c3c8cc', {metalness: .9, roughness: .25}), gate = M('#8a9096', {metalness: .9, roughness: .3});
   const body = new T.Mesh(new T.TorusGeometry(.035, .007, 8, 20, Math.PI * 1.55), steel); body.rotation.z = Math.PI * .72; g.add(body);
@@ -446,11 +281,10 @@ function makeSnapHook(){
   const gm = new T.Mesh(new T.CylinderGeometry(.005, .005, .045, 8), gate); gm.position.y = -.022; gp.add(gm);
   g.gate = gp; return g;
 }
-/* tali lanyard: verlet sederhana -> melengkung, berayun */
 function Rope(scene, n, len, mat){
   this.n = n; this.seg = len / (n - 1);
-  this.p = Array.from({length: n}, () => new T.Vector3()); this.o = Array.from({length: n}, () => new T.Vector3());
-  this.geo = new T.TubeGeometry(new T.CatmullRomCurve3(this.p.map(v => v.clone().add(V(0, Math.random() * 1e-3, 0)))), n * 2, .011, 6, false);
+  this.p = Array.from({length: n}, (_, i) => V(0, -i * .01, 0)); this.o = this.p.map(v => v.clone());
+  this.geo = new T.TubeGeometry(new T.CatmullRomCurve3(this.p), n * 2, .011, 6, false);
   this.mesh = new T.Mesh(this.geo, mat); this.mesh.frustumCulled = false; scene.add(this.mesh); this.init = false;
 }
 Rope.prototype.reset = function(a, b){
@@ -513,6 +347,7 @@ AFRAME.registerComponent('rackfall', {
     this.cam = document.getElementById('cam'); this.rig = document.getElementById('rig');
     this.world = new T.Group(); this.el.object3D.add(this.world);
     this.keyHold = false; this.mouseHold = false; this.vigK = 0; this.prevRig = new T.Vector3(); this.prevQ = new T.Quaternion();
+    if (!window.GERAKAN) window.showErr('gerakan.js tidak ditemukan', 'Unggah gerakan.js ke halaman utama repository (sejajar dengan rack.html). Pekerja akan berdiri diam.');
     this.setupLook(); this.build(); this.buildFriend(); this.buildUI(); this.buildHands(); this.bindInput();
     this.reset();
     this.loadAssets();
@@ -591,10 +426,8 @@ AFRAME.registerComponent('rackfall', {
       const z = (zs[i] + zs[i + 1]) / 2; box(W, pal, DEPTH - .2, .12, 1.1, (r.x0 + r.x1) / 2, y + .1, z); box(W, crt, DEPTH - .35, .8, 1.0, (r.x0 + r.x1) / 2, y + .56, z);
     });
 
-    // anchor sling oranye di tiang
     const sling = M('#f39a1c', {roughness: .7});
     [F_ANCHOR, O_ANCHOR].forEach(a => { const t = new T.Mesh(new T.TorusGeometry(.07, .018, 8, 18), sling); t.position.copy(a); t.rotation.y = Math.PI / 2; W.add(t); });
-    // lanyard (tali melengkung) + snap hook
     const webbing = M('#f2a21e', {roughness: .75});
     this.fRope = new Rope(W, 12, 1.25, webbing); this.oRope = new Rope(W, 12, 1.25, webbing);
     this.fHook = makeSnapHook(); this.oHook = makeSnapHook(); W.add(this.fHook, this.oHook);
@@ -606,48 +439,34 @@ AFRAME.registerComponent('rackfall', {
   },
   placeHook(h, pos, dirTo, open){
     h.position.copy(pos);
-    const d = dirTo ? dirTo.clone().sub(pos).normalize() : V(0, -1, 0);
-    h.quaternion.setFromUnitVectors(V(0, 1, 0), d.negate());
+    const d = dirTo ? dirTo.clone().sub(pos) : V(0, -1, 0);
+    if (d.lengthSq() < 1e-8) d.set(0, -1, 0);
+    h.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize().negate());
     h.gate.rotation.z = open ? .7 : 0;
   },
 
-  /* ============ REKAN ============ */
+  /* ============ REKAN KERJA (gerakan dari gerakan.js) ============ */
   buildFriend(){
     this.friend = new T.Group(); this.world.add(this.friend);
-    const w = makeWorker(); this.friend.add(w); this.friend.arms = w.arms; this.friend.builtin = w;
+    this.setFriendModel(makeWorker(), true);
     this.fc = cv(900, 330); this.ft = tex(this.fc);
     this.fBubble = new T.Mesh(new T.PlaneGeometry(1.2, .44), new T.MeshBasicMaterial({map: this.ft, transparent: true, depthTest: false, toneMapped: false}));
     this.fBubble.renderOrder = 10; this.fBubble.visible = false; this.world.add(this.fBubble);
   },
+  setFriendModel(sc, bawaan){
+    const F = this.friend;
+    if (F.model) F.remove(F.model);
+    F.model = sc; F.add(sc);
+    F.rig = window.GERAKAN ? GERAKAN.buatRig(sc) : null;
+    F.bawaan = !!bawaan;
+  },
   fSay(t, alert){ drawBubble(this.fc, t, alert); this.ft.needsUpdate = true; this.fBubble.visible = true; },
   faceTo(p){ const d = p.clone().sub(this.friend.position); this.fYaw = Math.atan2(d.x, d.z); },
-  /* mode -> klip animasi (jika ada) atau gerakan kode yang dihaluskan */
-  poseFriend(mode, ts, k, dt){
+  poseFriend(nama, ts, dt){
     const F = this.friend;
-    F.rotation.y = angLerp(F.rotation.y, this.fYaw, 1 - Math.exp(-dt * 5));
-    if (!F.rig){ poseBuiltin(F, mode, ts, k); return; }
-    const map = {inspect: 'periksa', command: 'bicara', beckon: 'bicara', spread: 'lompat', reach: 'lepasHook', idle: 'diam', panic: 'panik'};
-    const key = map[mode], act = F.acts && F.acts[key];
-    if (mode !== F.lastMode){ F.lastMode = mode; F.blendT = 0; }
-    F.blendT += dt;
-    const R = F.rig, saved = R.bones.map(b => b.quaternion.clone());
-    if (act){
-      if (F.curAct !== act){
-        if (F.curAct) F.curAct.stop();
-        act.reset(); act.setEffectiveWeight(1);
-        if (key === 'lompat' || key === 'lepasHook'){ act.setLoop(T.LoopOnce); act.clampWhenFinished = true; }
-        act.play(); F.curAct = act;
-      }
-      F.mixer.update(dt);
-      if (F.blendT < .5){ const a = 1 - Math.exp(-dt * 10); R.bones.forEach((b, i) => b.quaternion.copy(saved[i].slerp(b.quaternion, a))); }
-    } else {
-      if (F.curAct){ F.curAct.stop(); F.curAct = null; }
-      animateRig(R, mode, ts, k);
-      const a = 1 - Math.exp(-dt * 7);                     // haluskan gerakan kode
-      R.bones.forEach((b, i) => b.quaternion.copy(saved[i].slerp(b.quaternion, a)));
-    }
+    F.rotation.y = angLerp(F.rotation.y, this.fYaw, 1 - Math.exp(-dt * 6));
+    if (F.rig && window.GERAKAN) GERAKAN.mainkan(F.rig, nama, ts);
   },
-  jumpDur(){ const a = this.friend.acts && this.friend.acts.lompat; return a ? Math.min(3, Math.max(1.2, a.getClip().duration)) : 0; },
 
   /* ============ UI ============ */
   buildUI(){
@@ -757,7 +576,6 @@ AFRAME.registerComponent('rackfall', {
     document.body.classList.remove('loading'); setTimeout(() => { if (ov) ov.style.display = 'none'; }, 700);
     this.reset();
   },
-  /* muat GLB; cfg.file boleh berupa daftar -> dicoba berurutan */
   glb(cfg, name, done, fail){
     const files = !cfg || !cfg.file ? [] : (Array.isArray(cfg.file) ? cfg.file.slice() : [cfg.file]);
     if (!files.length){ if (fail) fail(); return; }
@@ -765,8 +583,8 @@ AFRAME.registerComponent('rackfall', {
     const tr = this.track(name);
     const next = () => {
       const f = files.shift();
-      if (!f){ console.log('[ASET] ' + name + ' tidak ditemukan'); if (fail) fail(); tr.done(); return; }
-      this._gl.load(encodeURI(f), g => { try { g.file = f; done(g); console.log('[ASET] ' + name + ': ' + f + ', klip: ' + g.animations.map(a => a.name).join(', ')); } catch(e){ console.error(e); if (fail) fail(); } tr.done(); },
+      if (!f){ console.log('[ASET] ' + name + ' tidak ditemukan, pakai manekin bawaan'); if (fail) fail(); tr.done(); return; }
+      this._gl.load(encodeURI(f), g => { try { done(g, f); console.log('[ASET] ' + name + ': ' + f); } catch(e){ console.error(e); if (fail) fail(); } tr.done(); },
         x => { if (x && x.total) tr.prog(x.loaded / x.total); }, () => next());
     };
     next();
@@ -782,22 +600,10 @@ AFRAME.registerComponent('rackfall', {
       sc.scale.multiplyScalar((A.pekerja.tinggi || 1.72) / Math.max(sz.y, 1e-6)); sc.updateMatrixWorld(true);
       b = new T.Box3().setFromObject(sc, true); const c = new T.Vector3(); b.getCenter(c); sc.position.sub(V(c.x, b.min.y, c.z));
       sc.traverse(o => { o.frustumCulled = false; }); };
-    // rekan kerja + klip animasi
+    // rekan kerja (animasi di GLB diabaikan)
     this.glb(A.pekerja, 'pekerja (rekan)', g => {
-      fit(g.scene); const F = this.friend; F.remove(F.builtin); F.add(g.scene);
-      F.rig = makeRig(g.scene); F.arms = null;
-      if (!F.rig || F.rig.found < 4){ F.rig = null; return; }
-      F.acts = {};
-      if (g.animations.length){
-        F.mixer = new T.AnimationMixer(g.scene);
-        const want = A.pekerja.klip || {};
-        Object.keys(want).forEach(key => {
-          const nm = (want[key] || '').toLowerCase(); if (!nm) return;
-          const clip = g.animations.find(c => c.name.toLowerCase() === nm) || g.animations.find(c => c.name.toLowerCase().includes(nm));
-          if (clip) F.acts[key] = F.mixer.clipAction(fixClip(clip.clone(), F.rig));
-        });
-      }
-      console.log('[ASET] klip rekan terpakai: ' + (Object.keys(F.acts).join(', ') || 'tidak ada (gerakan kode)'));
+      fit(g.scene); this.setFriendModel(g.scene, false);
+      if (!this.friend.rig) window.showErr('Model pekerja tidak punya tulang', 'Rekan tidak bisa bergerak. Gunakan model yang sudah di-rig (mis. dari Mixamo).');
     });
     // lengan operator
     this.glb(A.pekerja, 'pekerja (tangan)', g => {
@@ -826,11 +632,10 @@ AFRAME.registerComponent('rackfall', {
     if ((st === 'intro' || st === 'eval' || st === 'decide') && s > 0){ p = [.14, -.27, -.46]; r = [.1, .1, -.3]; c = .9; th = .7; ix = 0; }
     if (st === 'inspect'){ p = [s * .17, .12 + .02 * Math.sin(ts * 3 + s), -.45]; r = [1.1, 0, -s * .2]; c = .6; th = .5; ix = .5; }
     if (st === 'opUnhook' && s > 0){
-      // raih -> genggam -> tarik ke bawah (mengikuti progres tombol)
-      const k = this.unhookK, reach = eio(cl(this.t / 1.0));
+      const k = this.unhookK;
       world = O_ANCHOR.clone().add(V(-.12, -.06 - .25 * cl((k - .7) / .3), .02)); r = [.9, .2, 0];
       c = .2 + .7 * cl(k / .5); th = .3 + .5 * cl(k / .5); ix = .3 + .6 * cl(k / .4);
-      h._reach = reach;
+      h._reach = eio(cl(this.t / 1.0));
     }
     if (st === 'opWalk' || st === 'opLook'){ p = [s * .24, -.38, -.34]; r = [-.4, -s * .2, -s * .6]; }
     if (st === 'opJump'){ const k = cl(this.t / .5); p = [s * (.24 + .1 * k), -.38 + .26 * k, -.36]; r = [-.4 + .7 * k, -s * .4 * k, -s * (.6 + .3 * k)]; c = .1; th = .1; ix = .1; }
@@ -890,7 +695,7 @@ AFRAME.registerComponent('rackfall', {
     const R = this.rig.object3D; R.position.copy(O_START); R.rotation.set(0, RIG_YAW, 0, 'YXZ');
     this.prevRig.copy(R.position); this.prevQ.copy(R.quaternion); this.vigK = 0;
     const lc = this.cam.components['look-controls']; if (lc && lc.yawObject && !this.el.is('vr-mode')){ lc.yawObject.rotation.y = 0; lc.pitchObject.rotation.x = 0; }
-    this.friend.position.copy(F_START); this.fYaw = Math.atan2(1, 0); this.friend.rotation.set(0, this.fYaw, 0); this.fMode = 'inspect';
+    this.friend.position.copy(F_START); this.fYaw = Math.atan2(1, 0); this.friend.rotation.set(0, this.fYaw, 0); this.fMode = GM.periksa;
     this.fHooked = true; this.oHooked = true; this.fRope.init = false; this.oRope.init = false;
     this.bubble.visible = false; this.fBubble.visible = false; this.mark.visible = false;
     this.fadeM.opacity = 0; this.drips = []; this.splats = []; this.blood(0, 0);
@@ -925,35 +730,34 @@ AFRAME.registerComponent('rackfall', {
     const fHead = F.position.clone().add(V(0, 1.6, 0));
 
     // ---------------- REKAN ----------------
-    if (st === 'friendTalk'){ this.faceTo(R.position); this.fMode = 'command'; }
+    if (st === 'intro' || st === 'inspect') this.fMode = GM.periksa;
+    if (st === 'friendTalk'){ this.faceTo(R.position); this.fMode = this.t < 2.8 ? GM.menunggu : GM.mengajak; }
     if (st === 'friendUnhook'){
       const k = eio(cl(this.t / 1.6)); F.position.lerpVectors(F_START, F_EDGE, k);
       this.fYaw = Math.atan2(F_ANCHOR.x - F.position.x, F_ANCHOR.z - F.position.z - .3);
-      this.fMode = this.t > 1.2 && this.t < 3.4 ? 'reach' : 'idle';
-      this.fReach = cl((this.t - 1.2) / .7) * cl((3.4 - this.t) / .6);
-      if (this.t > 2.5 && this.fHooked){ this.fHooked = false; SND.clink(); }
-      if (this.t > 3.8){ this.go('friendJump'); this.fSay('Hup!'); this.fYaw = Math.atan2(1, 0); }
+      this.fMode = this.t > 1.0 ? GM.lepasHook : GM.diam;
+      if (this.t > 2.0 && this.fHooked){ this.fHooked = false; SND.clink(); }
+      if (this.t > 3.6){ this.go('friendJump'); this.fSay('Hup!'); this.fYaw = Math.atan2(1, 0); }
     }
     if (st === 'friendJump'){
-      this.fYaw = Math.atan2(1, 0); this.fMode = 'spread';
-      const D = this.jumpDur(), J = A.pekerja.lompat || {mulai: .35, lama: .4}, pre = D ? J.mulai * D : .5, fl = D ? J.lama * D : .85, end = D ? D + .3 : pre + fl + .9;
-      if (this.t < pre){ F.position.copy(F_EDGE); if (!D) F.position.y = H - .12 * sm(this.t / pre); }
-      else { const k = cl((this.t - pre) / fl); F.position.lerpVectors(F_EDGE, F_LAND, sm(k)); F.position.y = H + Math.sin(Math.PI * k) * .5;
+      this.fYaw = Math.atan2(1, 0); this.fMode = GM.lompat;
+      const t0 = LJ.lepasLandas, t1 = LJ.mendarat;
+      if (this.t < t0) F.position.copy(F_EDGE);
+      else { const k = cl((this.t - t0) / Math.max(.1, t1 - t0)); F.position.lerpVectors(F_EDGE, F_LAND, sm(k)); F.position.y = H + Math.sin(Math.PI * k) * .5;
         if (k >= 1 && !this.flags.fl){ this.flags.fl = 1; SND.land(); } }
-      if (this.t > Math.max(end, pre + fl + .9)){ this.go('friendWait'); this.fSay('Ayo, gampang!\nLompat saja!'); SND.say('Ayo, gampang. Lompat saja!'); }
+      if (this.t > LJ.selesai){ this.go('friendWait'); this.fSay('Ayo, gampang!\nLompat saja!'); SND.say('Ayo, gampang. Lompat saja!'); }
     }
-    if (st === 'friendWait'){ this.faceTo(R.position); this.fMode = 'command'; }
-    if (['decide', 'opUnhook', 'opWalk', 'opLook'].includes(st)){ this.faceTo(R.position); this.fMode = 'beckon'; }
-    if (st === 'opJump'){ this.faceTo(R.position); this.fMode = 'idle'; }
-    if (st === 'fall' || st === 'ground'){ this.fMode = 'panic'; }
-    this.poseFriend(this.fMode, ts, this.fMode === 'reach' ? this.fReach : 0, dt);
+    if (['friendWait', 'decide', 'opUnhook', 'opWalk', 'opLook'].includes(st)){ this.faceTo(R.position); this.fMode = GM.mengajak; }
+    if (st === 'opJump'){ this.faceTo(R.position); this.fMode = GM.diam; }
+    if (st === 'fall' || st === 'ground'){ this.fMode = GM.panik; }
+    this.poseFriend(this.fMode, ts, dt);
     if (this.fBubble.visible){ this.fBubble.position.copy(fHead).add(V(0, .45, 0)); const cp = new T.Vector3(); this.cam.object3D.getWorldPosition(cp); this.fBubble.lookAt(cp); }
 
-    // ---------------- LANYARD (tali melengkung + snap hook) ----------------
+    // ---------------- LANYARD ----------------
     const yawF = F.rotation.y, back = V(-Math.sin(yawF), 0, -Math.cos(yawF));
     const fDring = F.position.clone().add(V(0, A.pekerja.tinggiDRing || 1.32, 0)).addScaledVector(back, .14);
     if (this.fHooked){ this.fRope.step(fDring, F_ANCHOR.clone().add(V(0, -.07, 0)), dt); this.placeHook(this.fHook, F_ANCHOR.clone().add(V(0, -.09, 0)), fDring, false); }
-    else { this.fRope.step(fDring, null, dt); const e = this.fRope.end(); this.placeHook(this.fHook, e, this.fRope.p[this.fRope.n - 2], false); }
+    else { this.fRope.step(fDring, null, dt); this.placeHook(this.fHook, this.fRope.end(), this.fRope.p[this.fRope.n - 2], false); }
     this.cam.object3D.getWorldPosition(_cp);
     const oDring = V(_cp.x, R.position.y + 1.25, _cp.z).add(V(.2, 0, .12));
     if (this.oHooked){
@@ -961,7 +765,7 @@ AFRAME.registerComponent('rackfall', {
       this.oRope.step(oDring, O_ANCHOR.clone().add(V(0, -.07, 0)), dt); this.placeHook(this.oHook, O_ANCHOR.clone().add(V(0, -.09, 0)), oDring, open);
     } else if (st === 'opUnhook' && this.t - (this.flags.uh || 0) < .8){
       const hp = this.handWorld(1) || O_ANCHOR; this.oRope.step(oDring, hp, dt); this.placeHook(this.oHook, hp, oDring, true);
-    } else { this.oRope.step(oDring, null, dt); const e = this.oRope.end(); this.placeHook(this.oHook, e, this.oRope.p[this.oRope.n - 2], false); }
+    } else { this.oRope.step(oDring, null, dt); this.placeHook(this.oHook, this.oRope.end(), this.oRope.p[this.oRope.n - 2], false); }
     const showO = st !== 'ground' && st !== 'fall';
     this.oRope.mesh.visible = this.oHook.visible = showO;
 
@@ -1007,7 +811,7 @@ AFRAME.registerComponent('rackfall', {
     }
     if (st === 'opJump'){
       this.aim(V(RB.x0 + .5, H + .1, O_SHORT.z), .08);
-      if (this.t < .5){ R.position.copy(O_EDGE); R.position.y = H - .18 * sm(this.t / .5); }      // ancang-ancang (jongkok)
+      if (this.t < .5){ R.position.copy(O_EDGE); R.position.y = H - .18 * sm(this.t / .5); }
       else { const k = cl((this.t - .5) / .7); R.position.lerpVectors(O_EDGE, O_SHORT, sm(k)); R.position.y = H - .18 * (1 - sm(cl(k * 3))) + Math.sin(Math.PI * k * .9) * .32 - (k > .8 ? (k - .8) * 1.2 : 0);
         if (k >= 1){ this.go('fall'); SND.wind(); this.fSay('AWAS!!!', true); this.fallFrom = R.position.clone(); } }
     }
