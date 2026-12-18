@@ -45,8 +45,8 @@ window.ASET = {
   // Pekerja (rekan & tangan operator). Dicoba berurutan: file pertama yang ada dipakai.
   pekerja: { file: ['models/pekerja_harness.glb'], tinggi: 1.72,
              // nama klip animasi di dalam file GLB (huruf besar/kecil tidak berpengaruh)
-             klip: { periksa: 'Periksa', bicara: 'Bicara', lompat: 'Lompat', lepasHook: 'LepasHook', diam: 'Diam', panik: 'Panik' },
-             tinggiDRing: 1.32, lompat: { mulai: 0.35, lama: 0.4 } },
+             klip: { periksa: 'Periksa', bicara: 'Bicara', jalan: 'Jalan', lompat: 'Lompat', lepasHook: 'LepasHook', diam: 'Diam', panik: 'Panik' },
+             tinggiDRing: 1.32, lompat: { mulai: 0.26, lama: 0.40 } },
 
   tinggiKerja: 8,      // tinggi posisi pemeriksaan (meter)
   celah:       1.2,    // lebar celah antar rack (meter)
@@ -59,7 +59,13 @@ window.TANGAN = { arahTekuk: 1, turunBahu: 0.22 };
 
 <script>
 /* =====================================================================
-   SIMULASI K3 VR - MODUL 03 : JATUH DARI KETINGGIAN (RACK ASRS)  V2
+   SIMULASI K3 VR - MODUL 03 : JATUH DARI KETINGGIAN (RACK ASRS)  V3
+   Perbaikan animasi prosedural pekerja:
+   1. Spawn awal: snap instan ke pose standby santai (tanpa flash T-pose / tangan ke atas)
+   2. Bicara/ngobrol: orientasi telapak alami (pronasi lengan bawah), delay follow-through, variasi gestur
+   3. Berpindah posisi: walk cycle kaki + ayunan lengan berlawanan + bob pinggul + langkah suara
+   4. Memeriksa rack: kuda-kuda rileks, cek bertahap atas-tengah-konfirmasi, bahu & kepala mengikuti
+   5. Melompat 1 kaki: ancang-ancang tumpuan kiri -> tolakan kaki kiri + angkat lutut kanan -> melayang split-stride -> mendarat kaki kanan duluan -> pulih
    ===================================================================== */
 const T = THREE;
 const A = Object.assign({}, window.ASET || {});
@@ -77,14 +83,27 @@ function cv(w, h){ const c = document.createElement('canvas'); c.width = w; c.he
 function tex(c){ const t = new T.CanvasTexture(c); if ('colorSpace' in t) t.colorSpace = T.SRGBColorSpace; return t; }
 function rr(x, a, b, w, h, r){ x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r); x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); }
 function wrap(x, s, px, py, mw, lh){ let l = '', y = py; s.split(' ').forEach(w => { const t = l + w + ' '; if (x.measureText(t).width > mw && l){ x.fillText(l, px, y); l = w + ' '; y += lh; } else l = t; }); x.fillText(l, px, y); return y + lh; }
-const cl = v => Math.max(0, Math.min(1, v)), eio = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+const cl = v => Math.max(0, Math.min(1, v)), lerp = (a, b, k) => a + (b - a) * k;
+const eio = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 const sm = t => t * t * (3 - 2 * t);
+const seg = (p, a, b) => sm(cl((p - a) / (b - a)));
+function kf(p, pts){
+  if (p <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++){
+    if (p <= pts[i][0]){
+      const a = pts[i - 1], b = pts[i];
+      return lerp(a[1], b[1], sm((p - a[0]) / Math.max(1e-6, b[0] - a[0])));
+    }
+  }
+  return pts[pts.length - 1][1];
+}
 function angLerp(a, b, k){ let d = ((b - a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; return a + d * k; }
 const V = (x, y, z) => new T.Vector3(x, y, z);
 
 /* ---------------- titik-titik cerita ---------------- */
 const F_START = V(RA.x1 - 1.15, H, -1.15), F_EDGE = V(RA.x1 - .18, H, -.95), F_LAND = V(RB.x0 + .45, H, -.95);
 const F_ANCHOR = V(RA.x1, H + 1.75, -1.4);
+const F_INSPECT_PT = V(RA.x1, H + 1.5, -1.35);
 const O_START = V(RA.x1 - .55, H, -.15), O_EDGE = V(RA.x1 - .2, H, -.6), O_ANCHOR = V(RA.x1, H + 1.75, 0);
 const O_SHORT = V(RB.x0 - .22, H, -.6);
 const BEAM_T = V(RA.x1, H + 1.93, -.25);
@@ -134,7 +153,13 @@ Bars.prototype.build = function(parent){
 function makeWorker(){
   const g = new T.Group();
   const suit = M('#2aa59a', {roughness: .8}), skin = M('#c99a74'), black = M('#1d2023'), white = M('#f2f2f0', {roughness: .35}), belt = M('#e8c21e');
-  [-.1, .1].forEach(sx => { box(g, black, .13, .1, .27, sx, .05, .03); const l = new T.Mesh(CYL, suit); l.scale.set(.075, .8, .075); l.position.set(sx, .5, 0); g.add(l); });
+  g.legs = [];
+  [-.1, .1].forEach(sx => {
+    const leg = new T.Group(); leg.position.set(sx, .9, 0);
+    const l = new T.Mesh(CYL, suit); l.scale.set(.075, .8, .075); l.position.y = -.4; leg.add(l);
+    box(leg, black, .13, .1, .27, 0, -.85, .03);
+    g.add(leg); g.legs.push(leg);
+  });
   box(g, suit, .42, .62, .25, 0, 1.22, 0); box(g, belt, .44, .06, .27, 0, .98, 0);
   const h = new T.Mesh(SPH, skin); h.scale.set(.11, .125, .115); h.position.set(0, 1.7, 0); g.add(h);
   const hel = new T.Mesh(new T.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), white); hel.scale.set(.14, .12, .15); hel.position.set(0, 1.74, 0); g.add(hel);
@@ -146,18 +171,37 @@ function makeWorker(){
 }
 
 /* =====================================================================
-   RIG TULANG
+   RIG TULANG (UPPER BODY + LEGS + HAND ORIENTATION + FINGERS)
    ===================================================================== */
-const _va = new T.Vector3(), _vb = new T.Vector3(), _q1 = new T.Quaternion(), _q2 = new T.Quaternion(), _q3 = new T.Quaternion(), _qh = new T.Quaternion();
+const _va = new T.Vector3(), _vb = new T.Vector3(), _vc = new T.Vector3(), _vd = new T.Vector3();
+const _q1 = new T.Quaternion(), _q2 = new T.Quaternion(), _q3 = new T.Quaternion(), _qh = new T.Quaternion();
 function boneNorm(n){ return (n || '').toLowerCase().replace(/mixamorig\d*/g, '').replace(/[^a-z0-9]/g, ''); }
+
 function makeRig(root){
   const bones = []; root.traverse(o => { if (o.isBone) bones.push(o); });
   if (!bones.length) return null;
   root.updateMatrixWorld(true);
-  const find = (list, excl) => { for (const c of list){ const b = bones.find(b => { const n = boneNorm(b.name); return n.endsWith(c) && !excl.some(e => n.includes(e)); }); if (b) return b; } return null; };
-  const exArm = ['fore', 'lower', 'twist', 'hand', 'shoulder', 'clav'], exHand = ['index', 'thumb', 'middle', 'ring', 'pinky', 'finger'];
+  const find = (list, excl) => {
+    for (const c of list){
+      const b = bones.find(b => {
+        const n = boneNorm(b.name);
+        return n.endsWith(c) && !excl.some(e => n.includes(e));
+      });
+      if (b) return b;
+    }
+    return null;
+  };
+  const exArm = ['fore', 'lower', 'twist', 'hand', 'shoulder', 'clav'];
+  const exHand = ['index', 'thumb', 'middle', 'ring', 'pinky', 'finger'];
+  const exUpLeg = ['twist', 'roll', 'end', 'helper', 'cloth', 'lower', 'calf', 'shin'];
+  const exLeg = ['up', 'upper', 'twist', 'roll', 'end', 'thigh', 'foot', 'toe'];
+  const exFoot = ['toe', 'end', 'ball', 'heel'];
   const fc = b => b ? b.children.find(c => c.isBone) || null : null;
-  const r = { root: root, bones: bones, rest: bones.map(b => b.quaternion.clone()),
+
+  const r = {
+    root: root,
+    bones: bones,
+    rest: bones.map(b => b.quaternion.clone()),
     armR:  find(['rightarm', 'rightupperarm', 'upperarmr', 'uparmr', 'rupperarm', 'armr'], exArm),
     armL:  find(['leftarm', 'leftupperarm', 'upperarml', 'uparml', 'lupperarm', 'arml'], exArm),
     foreR: find(['rightforearm', 'rightlowerarm', 'forearmr', 'lowerarmr', 'lowarmr', 'rforearm', 'elbowr'], ['twist']),
@@ -170,32 +214,72 @@ function makeRig(root){
     spineLow: find(['spine', 'spine1'], ['2', 'upper']),
     neck:  find(['neck'], ['end', 'top']),
     head:  find(['head'], ['end', 'top']),
-    hips:  find(['hips', 'pelvis', 'root'], []) };
+    hips:  find(['hips', 'pelvis', 'root'], []),
+    upLegR: find(['rightupleg', 'uplegr', 'rightthigh', 'thighr', 'rthigh', 'rightupperleg', 'upperlegr', 'hipr'], exUpLeg),
+    upLegL: find(['leftupleg', 'uplegl', 'leftthigh', 'thighl', 'lthigh', 'leftupperleg', 'upperlegl', 'hipl'], exUpLeg),
+    legR:   find(['rightleg', 'legr', 'rightcalf', 'calfr', 'rcalf', 'rightshin', 'shinr', 'rightlowerleg', 'lowerlegr', 'kneer'], exLeg),
+    legL:   find(['leftleg', 'legl', 'leftcalf', 'calfl', 'lcalf', 'leftshin', 'shinl', 'leftlowerleg', 'lowerlegl', 'kneel'], exLeg),
+    footR:  find(['rightfoot', 'footr', 'rfoot', 'rightankle', 'ankler'], exFoot),
+    footL:  find(['leftfoot', 'footl', 'lfoot', 'leftankle', 'anklel'], exFoot),
+    toeR:   find(['righttoebase', 'righttoe', 'toebaser', 'toer', 'rtoe', 'rightball', 'ballr'], ['end']),
+    toeL:   find(['lefttoebase', 'lefttoe', 'toebasel', 'toel', 'ltoe', 'leftball', 'balll'], ['end'])
+  };
   if (r.spineLow === r.spine) r.spineLow = null;
   r.handR = r.handR || fc(r.foreR); r.handL = r.handL || fc(r.foreL);
   r.foreR = r.foreR || fc(r.armR);  r.foreL = r.foreL || fc(r.armL);
+  r.footR = r.footR || fc(r.legR);  r.footL = r.footL || fc(r.legL);
+  r.legR  = r.legR  || fc(r.upLegR); r.legL = r.legL || fc(r.upLegL);
+  r.hipsRestPos = r.hips ? r.hips.position.clone() : null;
   r.found = ['armR', 'armL', 'foreR', 'foreL', 'handR', 'handL'].filter(k => r[k]).length;
 
-  // deteksi sumbu tekuk jari otomatis agar tangan tidak terbuka kaku saat berbicara
   const wp = b => b.getWorldPosition(new T.Vector3());
-  r.fingers = {};
+
+  // ukur panjang kaki & kemiringan telapak kaki di ruang lokal karakter agar tidak terpengaruh arah spawn
+  r.legMeta = {};
+  const rqi = root.getWorldQuaternion(new T.Quaternion()).invert();
+  [['R', -1], ['L', 1]].forEach(([k, s]) => {
+    const U = r['upLeg' + k], L = r['leg' + k], Ft = r['foot' + k], To = r['toe' + k];
+    if (!U || !L || !Ft){ r.legMeta[s] = null; return; }
+    const pU = wp(U), pL = wp(L), pF = wp(Ft);
+    const L1 = pU.distanceTo(pL), L2 = pL.distanceTo(pF);
+    const restVert = Math.max(0.4, pU.y - pF.y);
+    let footRestPitch = 0, footRestYaw = 0;
+    if (To){
+      const fd = wp(To).sub(pF).applyQuaternion(rqi);
+      if (fd.lengthSq() > 1e-8){
+        fd.normalize();
+        footRestPitch = Math.asin(Math.max(-.9, Math.min(.9, fd.y)));
+        footRestYaw = Math.atan2(fd.x, fd.z);
+      }
+    }
+    r.legMeta[s] = { L1: L1, L2: L2, restVert: restVert, footRestPitch: footRestPitch, footRestYaw: footRestYaw };
+  });
+
+  // deteksi sumbu tekuk jari dan metadata orientasi telapak tangan
+  r.fingers = {}; r.handMeta = {};
   [['R', -1], ['L', 1]].forEach(([k, s]) => {
     const Hd = r['hand' + k], list = [];
-    if (!Hd){ r.fingers[s] = list; return; }
+    if (!Hd){ r.fingers[s] = list; r.handMeta[s] = null; return; }
     const kids = Hd.children.filter(c => c.isBone);
     const thumbRoot = kids.find(c => boneNorm(c.name).includes('thumb'));
     const midRoot = kids.find(c => boneNorm(c.name).includes('middle')) || kids.find(c => boneNorm(c.name).includes('index'));
-    if (!thumbRoot || !midRoot){ r.fingers[s] = list; return; }
+    if (!thumbRoot || !midRoot){ r.fingers[s] = list; r.handMeta[s] = null; return; }
     const fDir = wp(midRoot).sub(wp(Hd)).normalize();
     const tDir = wp(thumbRoot).sub(wp(Hd)).normalize();
     const palmDir = (s > 0 ? new T.Vector3().crossVectors(fDir, tDir) : new T.Vector3().crossVectors(tDir, fDir)).normalize();
-    if (palmDir.lengthSq() < 1e-6){ r.fingers[s] = list; return; }
+    if (palmDir.lengthSq() < 1e-6){ r.fingers[s] = list; r.handMeta[s] = null; return; }
+    const hqi = Hd.getWorldQuaternion(new T.Quaternion()).invert();
+    r.handMeta[s] = {
+      ref: midRoot,
+      palmLocal: palmDir.clone().applyQuaternion(hqi),
+      fDirLocal: fDir.clone().applyQuaternion(hqi)
+    };
     Hd.traverse(b => {
       if (!b.isBone || b === Hd) return;
       const c = b.children.find(x => x.isBone); if (!c) return;
       const dir = wp(c).sub(wp(b)); if (dir.lengthSq() < 1e-10) return; dir.normalize();
       const n = boneNorm(b.name), isThumb = n.includes('thumb');
-      const refPalm = isThumb ? fDir : palmDir;
+      const refPalm = isThumb ? fDir.clone().multiplyScalar(.55).addScaledVector(palmDir, .45).normalize() : palmDir;
       const axisW = new T.Vector3().crossVectors(dir, refPalm);
       if (axisW.lengthSq() < 1e-6) return; axisW.normalize();
       list.push({
@@ -203,7 +287,8 @@ function makeRig(root){
         axis: axisW.applyQuaternion(b.getWorldQuaternion(new T.Quaternion()).invert()),
         isThumb: isThumb,
         isIndex: n.includes('index'),
-        isRing: n.includes('ring'),
+        isMid:   n.includes('middle'),
+        isRing:  n.includes('ring'),
         isPinky: n.includes('pinky')
       });
     });
@@ -211,6 +296,7 @@ function makeRig(root){
   });
   return r;
 }
+
 function aimBone(bone, child, dirW){
   if (!bone || !child || !bone.parent) return;
   bone.updateWorldMatrix(true, true); bone.getWorldPosition(_va); child.getWorldPosition(_vb);
@@ -223,133 +309,490 @@ function turnBone(bone, axisW, ang){
   bone.updateWorldMatrix(true, false); _q1.setFromAxisAngle(axisW, ang); bone.parent.getWorldQuaternion(_q2);
   _q3.copy(_q2).invert().multiply(_q1).multiply(_q2); bone.quaternion.premultiply(_q3); bone.updateWorldMatrix(false, true);
 }
-function curlFingers(r, g, amt){
+function setHipOffset(r, dx, dy, dz){
+  if (!r.hips || !r.hipsRestPos || !r.hips.parent) return;
+  r.hips.parent.updateWorldMatrix(true, false);
+  r.hips.parent.getWorldQuaternion(_q2).invert();
+  r.hips.parent.getWorldScale(_vb);
+  _va.set(dx, dy, dz).applyQuaternion(_qh).applyQuaternion(_q2);
+  r.hips.position.set(
+    r.hipsRestPos.x + _va.x / (_vb.x || 1),
+    r.hipsRestPos.y + _va.y / (_vb.y || 1),
+    r.hipsRestPos.z + _va.z / (_vb.z || 1)
+  );
+  r.hips.updateWorldMatrix(false, true);
+}
+/* orientasi telapak tangan organik: distribusi pronasi/supinasi ke lengan bawah (60%) & pergelangan (40%) */
+function orientHand(r, g, handDirW, palmTargetW){
+  const F = g < 0 ? r.foreR : r.foreL, Hd = g < 0 ? r.handR : r.handL, meta = r.handMeta && r.handMeta[g];
+  if (!F || !Hd || !meta || !meta.ref) return;
+  const dir = handDirW.clone().normalize();
+  aimBone(Hd, meta.ref, dir);
+  const calcTwist = () => {
+    Hd.getWorldQuaternion(_q1);
+    _vc.copy(meta.palmLocal).applyQuaternion(_q1);
+    _vc.addScaledVector(dir, -_vc.dot(dir));
+    _vd.copy(palmTargetW).addScaledVector(dir, -palmTargetW.dot(dir));
+    if (_vc.lengthSq() < 1e-6 || _vd.lengthSq() < 1e-6) return 0;
+    _vc.normalize(); _vd.normalize();
+    return Math.atan2(_va.crossVectors(_vc, _vd).dot(dir), Math.max(-1, Math.min(1, _vc.dot(_vd))));
+  };
+  const ang1 = Math.max(-1.6, Math.min(1.6, calcTwist()));
+  if (Math.abs(ang1) > 1e-3){
+    // putar lengan bawah sepanjang sumbunya sendiri agar pergelangan tidak terpelintir
+    F.getWorldPosition(_va); Hd.getWorldPosition(_vb);
+    _vb.sub(_va);
+    if (_vb.lengthSq() > 1e-8){
+      _vb.normalize();
+      turnBone(F, _vb, ang1 * .62);
+    }
+    aimBone(Hd, meta.ref, dir);
+    const ang2 = Math.max(-.68, Math.min(.68, calcTwist()));
+    turnBone(Hd, dir, ang2);
+  }
+}
+/* cascade jari natural: bisa mengatur kelenturan telunjuk terpisah untuk gestur menunjuk / menjelaskan */
+function curlFingers(r, g, baseCurl, indexOverride){
   const list = r.fingers && r.fingers[g];
-  if (!list || !list.length || !amt) return;
+  if (!list || !list.length) return;
   list.forEach(f => {
-    const k = f.isThumb ? .45 : (f.isIndex ? .78 : (f.isRing ? 1.15 : (f.isPinky ? 1.28 : 1.0)));
-    const ang = amt * k;
-    if (ang) f.b.quaternion.multiply(_q1.setFromAxisAngle(f.axis, ang));
+    let k = 1.0;
+    if (f.isThumb) k = .42;
+    else if (f.isIndex) k = .76;
+    else if (f.isMid) k = .96;
+    else if (f.isRing) k = 1.18;
+    else if (f.isPinky) k = 1.32;
+    const val = (f.isIndex && indexOverride !== undefined) ? indexOverride : baseCurl * k;
+    if (Math.abs(val) > 1e-4) f.b.quaternion.multiply(_q1.setFromAxisAngle(f.axis, val));
   });
 }
-/* gerakan cadangan lewat kode (dipakai jika klip animasi tidak ada) */
-function animateRig(r, mode, t, k){
+/* posisi kaki (lutut SELALU menekuk ke belakang: kneeFlex >= 0) */
+function setLeg(r, g, thighPitch, thighSplay, kneeFlex, footPitch, footYaw){
+  const U = g < 0 ? r.upLegR : r.upLegL, L = g < 0 ? r.legR : r.legL, Ft = g < 0 ? r.footR : r.footL, To = g < 0 ? r.toeR : r.toeL;
+  const meta = r.legMeta && r.legMeta[g];
+  if (!U || !L || !Ft) return 0;
+  const flex = Math.max(0, kneeFlex);
+  const sinS = Math.sin(thighSplay), cosS = Math.cos(thighSplay);
+  const uDir = V(g * sinS, -Math.cos(thighPitch) * cosS, Math.sin(thighPitch) * cosS).applyQuaternion(_qh).normalize();
+  const shinP = thighPitch - flex;
+  const lDir = V(g * Math.sin(thighSplay * .4), -Math.cos(shinP), Math.sin(shinP)).applyQuaternion(_qh).normalize();
+  aimBone(U, L, uDir);
+  aimBone(L, Ft, lDir);
+  const restPitch = meta ? meta.footRestPitch : 0;
+  const restYaw = meta ? meta.footRestYaw : g * .06;
+  const fp = restPitch + (footPitch || 0);
+  const fy = restYaw + g * (footYaw || 0);
+  if (To){
+    const fDir = V(Math.sin(fy) * Math.cos(fp), Math.sin(fp), Math.cos(fy) * Math.cos(fp)).applyQuaternion(_qh).normalize();
+    aimBone(Ft, To, fDir);
+  } else {
+    turnBone(Ft, V(1, 0, 0).applyQuaternion(_qh).normalize(), -(footPitch || 0));
+  }
+  return meta ? (meta.L1 * Math.cos(thighPitch) * cosS + meta.L2 * Math.cos(shinP)) : 0;
+}
+function applyStanceLegs(r, thighR, splayR, kneeR, fpR, fyR, thighL, splayL, kneeL, fpL, fyL, hipX, hipZ, extraY){
+  const mR = r.legMeta && r.legMeta[-1], mL = r.legMeta && r.legMeta[1];
+  const restVert = (mR && mL) ? Math.max(mR.restVert, mL.restVert) : 0;
+  let vR = 0, vL = 0;
+  if (mR && mL){
+    const cSR = Math.cos(splayR), cSL = Math.cos(splayL);
+    vR = mR.L1 * Math.cos(thighR) * cSR + mR.L2 * Math.cos(thighR - Math.max(0, kneeR));
+    vL = mL.L1 * Math.cos(thighL) * cSL + mL.L2 * Math.cos(thighL - Math.max(0, kneeL));
+    const drop = Math.max(-.04, restVert - Math.max(vR, vL));
+    setHipOffset(r, hipX || 0, -drop + (extraY || 0), hipZ || 0);
+    setLeg(r, -1, thighR, splayR, kneeR, fpR, fyR);
+    setLeg(r,  1, thighL, splayL, kneeL, fpL, fyL);
+    return drop;
+  }
+  return 0;
+}
+
+/* ---------------- animasi prosedural pekerja ---------------- */
+function animateRig(r, mode, t, k, ext){
+  ext = ext || {};
   r.bones.forEach((b, i) => b.quaternion.copy(r.rest[i]));
+  if (r.hips && r.hipsRestPos) r.hips.position.copy(r.hipsRestPos);
   const holder = r.root.parent; if (!holder) return;
   holder.updateWorldMatrix(true, true); holder.getWorldQuaternion(_qh);
+
   const Mv = (x, y, z) => V(x, y, z).applyQuaternion(_qh).normalize();
   const up = Mv(0, 1, 0), side = Mv(1, 0, 0), fwd = Mv(0, 0, 1);
-  const arm = (g, u, f) => { const A_ = g < 0 ? r.armR : r.armL, F = g < 0 ? r.foreR : r.foreL, Hd = g < 0 ? r.handR : r.handL; aimBone(A_, F, u); aimBone(F, Hd, f); };
   const S = (g, x, y, z) => Mv(g * x, y, z);
+  const arm = (g, u, f) => {
+    const A_ = g < 0 ? r.armR : r.armL, F = g < 0 ? r.foreR : r.foreL, Hd = g < 0 ? r.handR : r.handL;
+    aimBone(A_, F, u); aimBone(F, Hd, f);
+  };
   const headMove = (nod, tilt, yaw) => {
     if (r.neck){
-      turnBone(r.neck, side, nod * .35); turnBone(r.neck, fwd, tilt * .35); turnBone(r.neck, up, yaw * .35);
-      turnBone(r.head, side, nod * .65); turnBone(r.head, fwd, tilt * .65); turnBone(r.head, up, yaw * .65);
+      turnBone(r.neck, side, nod * .38); turnBone(r.neck, fwd, tilt * .38); turnBone(r.neck, up, yaw * .38);
+      turnBone(r.head, side, nod * .62); turnBone(r.head, fwd, tilt * .62); turnBone(r.head, up, yaw * .62);
     } else {
       turnBone(r.head, side, nod); turnBone(r.head, fwd, tilt); turnBone(r.head, up, yaw);
     }
   };
-  if (mode === 'inspect'){
-    const w = Math.sin(t * 2.4); turnBone(r.head, side, -.45);
-    [-1, 1].forEach(g => arm(g, S(g, .3, 1, .25), S(g, .08 + .06 * w * g, 1, .35)));
+  let hipDropOut = 0;
+
+  if (mode === 'idle'){
+    // pose standby santai saat spawn & menunggu (tidak ada tangan melayang kaku)
+    const br = Math.sin(t * 1.45), sw = Math.sin(t * .42);
+    hipDropOut = applyStanceLegs(
+      r,
+      .06 + .01 * br, .05, .10 + .015 * br, -.01, .07,
+      -.04 + .01 * br, .05, .07 + .01 * br, .01, .05,
+      .018 * sw, 0, 0
+    );
+    turnBone(r.hips, up, .03 * sw);
+    turnBone(r.hips, fwd, .012 * sw);
+    turnBone(r.spineLow, side, .018 + .012 * br);
+    turnBone(r.spine, side, .015 + .014 * br);
+    turnBone(r.spine, up, -.025 * sw);
+    turnBone(r.shR, fwd, -.016 * br);
+    turnBone(r.shL, fwd, .016 * br);
+    headMove(.02 + .015 * br, .025 * Math.sin(t * .38 + 1.0), .09 * Math.sin(t * .31));
+
+    [-1, 1].forEach(g => {
+      const ph = g < 0 ? 0 : 1.4;
+      const u = S(g, .15 + .015 * br, -.98, .06 + .02 * Math.sin(t * .7 + ph));
+      const f = S(g, .07, -.92 + .04 * br, .32 + .04 * Math.sin(t * .9 + ph));
+      arm(g, u, f);
+      orientHand(r, g, f.clone().addScaledVector(up, -.15), S(g, -1, -.15, .12));
+      curlFingers(r, g, .48 + .04 * br);
+    });
+
+  } else if (mode === 'inspect'){
+    // memeriksa baut & bracing rack secara bertahap (atas -> tengah -> cek/angguk konfirmasi)
+    const lt = ext.stateT !== undefined ? ext.stateT : (t % 6.5);
+    const br = Math.sin(t * 1.55);
+    const pUp = seg(lt, .3, 1.3) * (1 - seg(lt, 2.7, 3.6));
+    const pMid = seg(lt, 2.8, 3.7) * (1 - seg(lt, 5.2, 6.1));
+    const pConfirm = seg(lt, 4.0, 4.6) * (1 - seg(lt, 5.8, 6.4));
+    const checkTap = pUp * Math.sin(t * 4.2) * .04 + pMid * Math.sin(t * 3.8) * .035;
+    const sw = Math.sin(t * .65);
+
+    hipDropOut = applyStanceLegs(
+      r,
+      .14 + .03 * pMid, .06, .18 + .04 * pMid, -.03, .08,
+      -.10, .06, .10 + .02 * br, .05, .06,
+      .022 * sw + .02 * pUp, .03 * (pUp + pMid), 0
+    );
+    turnBone(r.hips, up, -.08 * pUp + .06 * pMid + .03 * sw);
+    turnBone(r.spineLow, side, -.04 * pUp + .10 * pMid + .012 * br);
+    turnBone(r.spine, side, -.05 * pUp + .08 * pMid + .014 * br);
+    turnBone(r.spine, up, -.10 * pUp + .05 * pMid);
+    turnBone(r.shR, fwd, -(.08 * pUp + .03 * pMid + .015 * br));
+    turnBone(r.shL, fwd, .016 * br);
+
+    // kepala & leher mengikuti fokus inspeksi lalu mengangguk mantap
+    const nod = -.34 * pUp + .06 * pMid + .10 * pConfirm * Math.sin(lt * 5.2) + .015 * br;
+    const hyaw = -.06 * pUp + .12 * Math.sin(t * .9) * (pUp + pMid);
+    headMove(nod, .04 * sw, hyaw);
+
+    // tangan kanan: naik memeriksa baut atas -> turun memeriksa bracing tengah -> santai turun
+    const rUx = lerp(.16, .26, pUp) + .04 * pMid;
+    const rUy = lerp(-.97, -.05, pUp) + .42 * pMid;
+    const rUz = lerp(.08, .58, pUp) + .36 * pMid;
+    const rU = S(-1, rUx, rUy, rUz);
+
+    const rFx = lerp(.07, -.05, pUp) + .05 * pMid + checkTap * .5;
+    const rFy = lerp(-.90, .80, pUp) + .98 * pMid + checkTap;
+    const rFz = lerp(.36, .62, pUp) + .76 * pMid;
+    const rF = S(-1, rFx, rFy, rFz);
+    arm(-1, rU, rF);
+    const rPalm = S(-1, -.25, -.45, .65).lerp(S(-1, -.1, -.8, .5), pMid).normalize();
+    orientHand(r, -1, rF.clone().addScaledVector(up, .08 * pUp), rPalm);
+    curlFingers(r, -1, lerp(.46, .34, pUp + pMid * .7), lerp(.36, .08, pUp * .8 + pMid * .7));
+
+    // tangan kiri: bertumpu rileks dekat pinggang / sabuk harness sebagai penyeimbang
+    const lU = S(1, .20 + .02 * pMid, -.94, .06 + .08 * (pUp + pMid));
+    const lF = S(1, -.18, -.52 + .06 * br, .76);
+    arm(1, lU, lF);
+    orientHand(r, 1, lF.clone().addScaledVector(up, -.18), S(1, -1, -.35, .1));
+    curlFingers(r, 1, .60);
+
   } else if (mode === 'command'){
-    // ritme bicara organik berlapis (ada jeda & perpindahan penekanan antar tangan)
-    const slow = Math.sin(t * .55);
-    const breath = Math.sin(t * 1.55);
-    const phrase = sm(cl(Math.sin(t * .62) * .85 + .5));
-    const beatR = sm(cl((Math.sin(t * 2.1) + Math.sin(t * .85 + 1.4)) * .45 + .5));
-    const beatL = sm(cl((Math.sin(t * 1.85 + 1.8) + Math.sin(t * .72 + .3)) * .42 + .45));
-    const actL = .25 + .65 * phrase;
+    // gestur ngobrol organik berlapis dengan jeda, pronasi lengan bawah, dan delay follow-through
+    const tLag1 = t - .13, tLag2 = t - .26, tLag3 = t - .38;
+    const br = Math.sin(t * 1.5);
+    const slow = Math.sin(t * .52);
+    const phraseA = sm(cl(Math.sin(t * .68) * .85 + .45));
+    const phraseB = sm(cl(Math.sin(t * .47 + 1.9) * .85 + .35));
+    const beatR = sm(cl((Math.sin(t * 2.15) + Math.sin(t * .92 + 1.2)) * .44 + .46));
+    const beatRL = sm(cl((Math.sin(tLag1 * 2.15) + Math.sin(tLag1 * .92 + 1.2)) * .44 + .46));
+    const beatRW = sm(cl((Math.sin(tLag2 * 2.15) + Math.sin(tLag2 * .92 + 1.2)) * .44 + .46));
+    const beatRF = sm(cl((Math.sin(tLag3 * 2.15) + Math.sin(tLag3 * .92 + 1.2)) * .44 + .46));
+    const beatL = sm(cl((Math.sin(t * 1.85 + 2.0) + Math.sin(t * .76 + .4)) * .42 + .42));
+    const beatLL = sm(cl((Math.sin(tLag1 * 1.85 + 2.0) + Math.sin(tLag1 * .76 + .4)) * .42 + .42));
+    const actL = .28 + .62 * phraseB;
 
-    // pinggul, torso, bahu, & kepala bergerak halus terlebih dahulu
+    hipDropOut = applyStanceLegs(
+      r,
+      .05 + .01 * br, .06, .09 + .02 * beatR, -.01, .08,
+      -.05 + .01 * br, .06, .07 + .01 * br, .01, .06,
+      .024 * slow, .012 * phraseA, 0
+    );
     turnBone(r.hips, up, .055 * slow);
-    turnBone(r.hips, fwd, .022 * Math.sin(t * .55 + .6));
+    turnBone(r.hips, fwd, .02 * slow);
     turnBone(r.spineLow, up, -.035 * slow);
-    turnBone(r.spineLow, side, .022 + .014 * breath);
-    turnBone(r.spine, up, -.045 * slow + .035 * Math.sin(t * .9));
-    turnBone(r.spine, side, .028 + .032 * beatR + .016 * breath);
-    turnBone(r.spine, fwd, -.02 * slow);
-    turnBone(r.shR, fwd, -(.02 * breath + .04 * beatR));
-    turnBone(r.shL, fwd, .02 * breath + .025 * beatL * phrase);
+    turnBone(r.spineLow, side, .022 + .012 * br);
+    turnBone(r.spine, up, -.045 * slow + .04 * Math.sin(t * .85));
+    turnBone(r.spine, side, .028 + .026 * beatR + .014 * br);
+    turnBone(r.spine, fwd, -.018 * slow);
+    turnBone(r.shR, fwd, -(.018 * br + .032 * beatR));
+    turnBone(r.shL, fwd, .018 * br + .024 * beatL * actL);
+
     headMove(
-      .02 + .05 * Math.sin(t * 2.1 + .3) * (.35 + .65 * beatR) + .015 * breath,
-      .065 * Math.sin(t * .78 + 1.1),
-      .085 * Math.sin(t * .48 + .4)
+      .022 + .048 * Math.sin(t * 2.1 + .35) * (.3 + .7 * beatR) + .014 * br,
+      .06 * Math.sin(t * .74 + 1.0),
+      .085 * Math.sin(t * .45 + .5)
     );
 
-    // tangan kanan dominan: gestur terbuka di depan dada bawah (tidak menutupi wajah)
-    const fR = S(-1, .06 + .14 * phrase + .10 * Math.sin(t * 1.6), -.04 + .24 * beatR + .06 * Math.sin(t * 2.2), .92 + .05 * beatR);
-    arm(-1, S(-1, .22 + .08 * beatR + .05 * phrase, -.82 + .14 * beatR + .05 * Math.sin(t * 1.3), .28 + .18 * beatR + .08 * Math.sin(t * .9)), fR);
-    turnBone(r.handR, fR, .35 + .25 * beatR);
-    turnBone(r.handR, side, -.14 * beatR + .06 * Math.sin(t * 2.1 + .5));
-    curlFingers(r, -1, .38 - .14 * beatR);
+    // tangan kanan dominan: bergerak eliptis di area dada-bawah ke perut, telapak terbuka alami menghadap atas-dalam
+    const ellipRX = Math.cos(tLag1 * 1.65) * .09 * phraseA;
+    const rU = S(-1, .21 + .07 * beatR + .04 * phraseA, -.86 + .14 * beatR + .04 * Math.sin(t * 1.25), .24 + .18 * beatR + .06 * Math.sin(t * .9));
+    const rF = S(-1, .08 + .15 * phraseA + ellipRX, -.08 + .25 * beatRL + .05 * Math.sin(tLag1 * 2.2), .90 + .06 * beatRL);
+    arm(-1, rU, rF);
+    const rHandDir = rF.clone().addScaledVector(up, .06 + .14 * beatRW).addScaledVector(side, -.08 * Math.sin(tLag2 * 1.65));
+    const rPalmW = S(-1, -.55, .82 + .22 * beatRW, .28).normalize();
+    orientHand(r, -1, rHandDir, rPalmW);
+    curlFingers(r, -1, .44 - .16 * beatRF, lerp(.36, .18, phraseA * beatRF));
 
-    // tangan kiri pendukung: lebih rendah, santai & asimetris
-    const fL = S(1, .05 + .15 * actL + .06 * Math.sin(t * 1.4 + 1.1), -.42 + .42 * actL + .15 * beatL, .85 + .08 * actL);
-    arm(1, S(1, .20 + .05 * actL + .03 * beatL, -.94 + .16 * actL + .06 * beatL, .12 + .24 * actL + .08 * beatL), fL);
-    turnBone(r.handL, fL, -(.30 + .22 * actL * beatL));
-    turnBone(r.handL, side, -.10 * beatL * actL + .05 * Math.sin(t * 1.8 + 1.4));
-    curlFingers(r, 1, .42 - .12 * actL * beatL);
+    // tangan kiri pendukung: asimetris, lebih rendah & mengikuti irama secara bergantian
+    const ellipLX = Math.cos(tLag1 * 1.35 + 1.2) * .06 * actL;
+    const lU = S(1, .19 + .05 * actL + .03 * beatL, -.95 + .14 * actL + .05 * beatL, .12 + .21 * actL + .06 * beatL);
+    const lF = S(1, .06 + .13 * actL + ellipLX, -.44 + .38 * actL + .15 * beatLL, .84 + .08 * actL);
+    arm(1, lU, lF);
+    const lHandDir = lF.clone().addScaledVector(up, -.06 + .14 * actL * beatLL);
+    const lPalmW = S(1, -.65, .62 + .25 * beatLL * actL, .24).normalize();
+    orientHand(r, 1, lHandDir, lPalmW);
+    curlFingers(r, 1, .48 - .14 * actL * beatLL);
+
   } else if (mode === 'beckon'){
-    // posisi menunggu santai: sesekali mengangkat tangan kanan memberi isyarat "ayo"
-    const breath = Math.sin(t * 1.45);
-    const slow = Math.sin(t * .48 + .8);
+    // menunggu santai di Rack B, sesekali melambai kecil "ayo ke sini"
+    const br = Math.sin(t * 1.45), slow = Math.sin(t * .48 + .8);
     const inv = Math.pow(sm(cl(Math.sin(t * .72) * .85 + .15)), 2);
-    const wave = Math.sin(t * 2.9);
+    const invL = Math.pow(sm(cl(Math.sin((t - .15) * .72) * .85 + .15)), 2);
+    const wave = Math.sin(t * 3.1);
 
-    turnBone(r.hips, up, .05 * slow);
-    turnBone(r.spineLow, up, -.03 * slow);
-    turnBone(r.spineLow, side, .015 + .012 * breath);
-    turnBone(r.spine, side, .018 + .02 * inv + .014 * breath);
+    hipDropOut = applyStanceLegs(
+      r,
+      .06, .06, .10, -.01, .08,
+      -.05, .06, .08, .01, .06,
+      .022 * slow, .01 * inv, 0
+    );
+    turnBone(r.hips, up, .048 * slow);
+    turnBone(r.spineLow, up, -.028 * slow);
+    turnBone(r.spineLow, side, .016 + .012 * br);
+    turnBone(r.spine, side, .018 + .022 * inv + .012 * br);
     turnBone(r.spine, up, -.03 * slow);
-    turnBone(r.shR, fwd, -(.018 * breath + .035 * inv));
-    turnBone(r.shL, fwd, .018 * breath);
-    headMove(
-      .018 + .045 * inv * Math.sin(t * 2.2) + .012 * breath,
-      .045 * Math.sin(t * .6 + .3),
-      .07 * Math.sin(t * .42 + 1.0)
+    turnBone(r.shR, fwd, -(.016 * br + .035 * inv));
+    turnBone(r.shL, fwd, .016 * br);
+    headMove(.02 + .04 * inv * Math.sin(t * 2.1) + .012 * br, .045 * Math.sin(t * .6 + .3), .07 * Math.sin(t * .42 + 1.0));
+
+    const rU = S(-1, .18 + .08 * inv, -.96 + .20 * inv, .10 + .28 * inv);
+    const rF = S(-1, .06 + .10 * inv, -.66 + (.78 + .15 * wave) * invL, .48 + .42 * invL);
+    arm(-1, rU, rF);
+    const rHandDir = rF.clone().addScaledVector(up, .22 * invL * Math.max(0, wave));
+    orientHand(r, -1, rHandDir, S(-1, -.5, .75 * inv + -.25 * (1 - inv), .35));
+    curlFingers(r, -1, .46 - .14 * inv + .22 * inv * (wave * .5 + .5));
+
+    const lF = S(1, .06, -.74 + .05 * br, .44);
+    arm(1, S(1, .17, -.97, .08), lF);
+    orientHand(r, 1, lF.clone().addScaledVector(up, -.15), S(1, -1, -.15, .15));
+    curlFingers(r, 1, .48);
+
+  } else if (mode === 'walk'){
+    // walk cycle natural mengikuti jarak langkah aktual (tidak meluncur kaku!)
+    const p = ext.walkPhase || 0;
+    const w = cl(ext.walkW !== undefined ? ext.walkW : 1);
+    const s = Math.sin(p), c = Math.cos(p);
+    // tungkai kanan (g=-1) & kiri (g=1) berlawanan fase
+    const swingR = s * w, swingL = -s * w;
+    const liftR = Math.max(0, c) * w, liftL = Math.max(0, -c) * w;
+
+    const thighR = .40 * swingR + .12 * liftR;
+    const kneeR  = .08 + .62 * liftR + .10 * Math.max(0, -swingR);
+    const fpR    = .22 * Math.max(0, swingR) - .28 * Math.max(0, -swingR) - .12 * liftR;
+
+    const thighL = .40 * swingL + .12 * liftL;
+    const kneeL  = .08 + .62 * liftL + .10 * Math.max(0, -swingL);
+    const fpL    = .22 * Math.max(0, swingL) - .28 * Math.max(0, -swingL) - .12 * liftL;
+
+    hipDropOut = applyStanceLegs(
+      r,
+      thighR, .035, kneeR, fpR, .04,
+      thighL, .035, kneeL, fpL, .04,
+      .025 * s * w, 0, .016 * Math.cos(p * 2) * w
     );
 
-    const fR = S(-1, .08 + .1 * inv, -.62 + (.78 + .18 * wave) * inv, .52 + .40 * inv);
-    arm(-1, S(-1, .19 + .07 * inv, -.96 + .20 * inv, .10 + .28 * inv), fR);
-    turnBone(r.handR, fR, .22 + .32 * inv);
-    turnBone(r.handR, side, -.12 * inv * wave);
-    curlFingers(r, -1, .42 - .12 * inv);
+    turnBone(r.hips, up, -.08 * s * w);
+    turnBone(r.hips, fwd, .035 * s * w);
+    turnBone(r.spineLow, up, .05 * s * w);
+    turnBone(r.spineLow, side, .055 * w);
+    turnBone(r.spine, up, .065 * s * w);
+    turnBone(r.spine, side, .035 * w);
+    turnBone(r.shR, fwd, -.02 * c * w);
+    turnBone(r.shL, fwd, .02 * c * w);
+    headMove(-.04 * w + .018 * Math.cos(p * 2) * w, -.02 * s * w, -.03 * s * w);
 
-    const fL = S(1, .06, -.68 + .06 * breath, .48);
-    arm(1, S(1, .18, -.97, .08), fL);
-    turnBone(r.handL, fL, -.2);
-    curlFingers(r, 1, .44);
+    // ayunan lengan berlawanan kaki dengan siku tertekuk santai
+    [-1, 1].forEach(g => {
+      const aSw = (g < 0 ? -s : s) * w;
+      const u = S(g, .15, -.94, .34 * aSw);
+      const f = S(g, .05, -.74 + .22 * Math.max(0, aSw), .56 + .28 * aSw);
+      arm(g, u, f);
+      orientHand(r, g, f.clone().addScaledVector(up, -.12), S(g, -1, -.1, .15));
+      curlFingers(r, g, .52);
+    });
+
   } else if (mode === 'reach'){
+    // meraih sling anchor di tiang untuk melepas hook
     const kk = k || 0;
-    arm(-1, S(-1, .17, -1, .05).lerp(S(-1, .25, 1, .4), kk).normalize(), S(-1, .07, -1, .2).lerp(S(-1, .15, 1, .5), kk).normalize());
-    arm(1, S(1, .17, -1, .03), S(1, .07, -1, .2));
-    turnBone(r.head, side, -.3 * kk);
-  } else if (mode === 'spread'){
-    [-1, 1].forEach(g => arm(g, S(g, 1, .25, .15), S(g, 1, .3, .2)));
+    const br = Math.sin(t * 1.5);
+    hipDropOut = applyStanceLegs(
+      r,
+      .08, .06, .12 + .02 * kk, -.02, .07,
+      -.05, .06, .08, .02, .05,
+      -.02 * kk, .04 * kk, 0
+    );
+    turnBone(r.hips, up, -.06 * kk);
+    turnBone(r.spineLow, side, -.05 * kk + .01 * br);
+    turnBone(r.spine, side, -.08 * kk + .012 * br);
+    turnBone(r.spine, up, -.08 * kk);
+    turnBone(r.shR, fwd, -.14 * kk);
+    headMove(-.34 * kk, -.05 * kk, -.06 * kk);
+
+    const rU = S(-1, .17, -.96, .08).lerp(S(-1, .18, .38, .88), kk).normalize();
+    const rF = S(-1, .06, -.90, .34).lerp(S(-1, .02, .68, .72), kk).normalize();
+    arm(-1, rU, rF);
+    orientHand(r, -1, rF.clone().addScaledVector(up, .05 * kk), S(-1, -.55, -.25, .65));
+    curlFingers(r, -1, lerp(.45, .82, cl((kk - .3) / .5)), lerp(.45, .95, cl((kk - .25) / .5)));
+
+    const lF = S(1, .06, -.78, .44);
+    arm(1, S(1, .19 + .05 * kk, -.95, .06 + .10 * kk), lF);
+    orientHand(r, 1, lF.clone().addScaledVector(up, -.15), S(1, -1, -.15, .15));
+    curlFingers(r, 1, .50);
+
+  } else if (mode === 'jump1leg'){
+    // LOMPAT 1 KAKI menggunakan kurva keyframe (tanpa penjumlahan sudut yang berlebihan):
+    // 0.00 berdiri -> 0.22 ancang-ancang tumpu kaki KIRI -> 0.30 tolakan kaki KIRI & angkat lutut KANAN
+    // -> 0.44 puncak melayang split-stride -> 0.66 kaki KANAN mendarat duluan -> 0.74 serap beban
+    // -> 0.84 kaki KIRI ikut menapak -> 1.00 berdiri stabil di Rack B
+    const p = cl(ext.jumpP !== undefined ? ext.jumpP : .5);
+    const airW = kf(p, [[0,0],[.25,0],[.32,1],[.62,1],[.68,0],[1,0]]);
+
+    // Kaki KANAN (-1) = lead leg (mengayun maju duluan & mendarat pertama)
+    const thighR = kf(p, [[0,.05],[.22,-.18],[.30,.86],[.44,.82],[.62,.58],[.66,.46],[.74,.44],[.84,.22],[1,.05]]);
+    const kneeR  = kf(p, [[0,.10],[.22,.38],[.30,1.05],[.44,.72],[.62,.22],[.66,.28],[.74,.78],[.84,.40],[1,.10]]);
+    const fpR    = kf(p, [[0,0],[.22,-.15],[.30,-.10],[.44,.05],[.62,.18],[.66,.04],[.74,0],[1,0]]);
+
+    // Kaki KIRI (+1) = push-off leg (menumpu, menolak lurus, lalu menyusul)
+    const thighL = kf(p, [[0,.02],[.22,.34],[.30,-.44],[.44,-.38],[.62,-.10],[.66,.06],[.74,.26],[.84,.08],[1,-.04]]);
+    const kneeL  = kf(p, [[0,.08],[.22,.72],[.30,.06],[.44,.85],[.62,.68],[.66,.56],[.74,.38],[.84,.24],[1,.08]]);
+    const fpL    = kf(p, [[0,0],[.22,.16],[.30,-.45],[.44,-.30],[.62,-.18],[.66,-.12],[.74,.02],[1,0]]);
+
+    const mR = r.legMeta && r.legMeta[-1], mL = r.legMeta && r.legMeta[1];
+    if (mR && mL){
+      const restVert = Math.max(mR.restVert, mL.restVert);
+      const vR = mR.L1 * Math.cos(thighR) + mR.L2 * Math.cos(thighR - Math.max(0, kneeR));
+      const vL = mL.L1 * Math.cos(thighL) + mL.L2 * Math.cos(thighL - Math.max(0, kneeL));
+      const groundDrop = Math.max(-.04, restVert - Math.max(vR, vL));
+      const hipDrop = groundDrop * (1 - airW * .95);
+      const hipZ = kf(p, [[0,0],[.22,.06],[.30,.02],[.44,-.02],[.66,.03],[.74,.05],[1,0]]);
+      setHipOffset(r, 0, -hipDrop, hipZ);
+      hipDropOut = hipDrop;
+    }
+    setLeg(r, -1, thighR, .05, Math.max(.04, kneeR), fpR, .05);
+    setLeg(r,  1, thighL, .05, Math.max(.04, kneeL), fpL, .05);
+
+    // pinggul, torso, & kepala mengikuti momentum lompatan
+    turnBone(r.hips, up, kf(p, [[0,0],[.22,.06],[.30,-.11],[.44,-.08],[.66,.02],[.74,.05],[1,0]]));
+    turnBone(r.spineLow, side, kf(p, [[0,.03],[.22,.22],[.30,.24],[.44,.16],[.66,.20],[.74,.26],[.84,.12],[1,.02]]));
+    turnBone(r.spine, side, kf(p, [[0,.02],[.22,.12],[.30,.12],[.44,.08],[.66,.12],[.74,.16],[.84,.08],[1,.02]]));
+    turnBone(r.spine, up, kf(p, [[0,0],[.22,-.06],[.30,.14],[.44,.10],[.66,-.02],[.74,-.04],[1,0]]));
+    headMove(kf(p, [[0,0],[.22,.08],[.30,.04],[.44,.10],[.66,.14],[.74,.10],[1,0]]), 0, kf(p, [[0,0],[.44,-.04],[.74,0],[1,0]]));
+
+    // Lengan KIRI (+1) mengayun berlawanan kaki: mundur saat load -> maju-atas saat tolakan -> seimbang mendarat
+    const lUx = kf(p, [[0,.16],[.22,.20],[.30,.24],[.44,.34],[.66,.32],[.74,.26],[1,.16]]);
+    const lUy = kf(p, [[0,-.96],[.22,-.80],[.30,.18],[.44,.28],[.66,-.45],[.74,-.68],[1,-.96]]);
+    const lUz = kf(p, [[0,.08],[.22,-.48],[.30,.86],[.44,.70],[.66,.52],[.74,.44],[1,.08]]);
+    const lFx = kf(p, [[0,.06],[.22,.08],[.30,.06],[.44,.12],[.66,.14],[.74,.10],[1,.06]]);
+    const lFy = kf(p, [[0,-.88],[.22,-.70],[.30,.72],[.44,.52],[.66,-.10],[.74,-.32],[1,-.88]]);
+    const lFz = kf(p, [[0,.34],[.22,-.25],[.30,.68],[.44,.78],[.66,.88],[.74,.82],[1,.34]]);
+    arm(1, S(1, lUx, lUy, lUz), S(1, lFx, lFy, lFz));
+    orientHand(r, 1, S(1, lFx, lFy, lFz), S(1, -1, -.15, .25));
+    curlFingers(r, 1, kf(p, [[0,.48],[.22,.68],[.30,.72],[.44,.38],[.66,.46],[.74,.62],[1,.48]]));
+
+    // Lengan KANAN (-1) mengayun ke belakang saat tolakan lalu maju ringan menjaga keseimbangan mendarat
+    const rUx = kf(p, [[0,.16],[.22,.22],[.30,.28],[.44,.42],[.66,.36],[.74,.26],[1,.16]]);
+    const rUy = kf(p, [[0,-.96],[.22,-.78],[.30,-.70],[.44,-.28],[.66,-.48],[.74,-.72],[1,-.96]]);
+    const rUz = kf(p, [[0,.08],[.22,-.52],[.30,-.52],[.44,.22],[.66,.48],[.74,.42],[1,.08]]);
+    const rFx = kf(p, [[0,.06],[.22,.08],[.30,.12],[.44,.16],[.66,.14],[.74,.10],[1,.06]]);
+    const rFy = kf(p, [[0,-.88],[.22,-.66],[.30,-.35],[.44,.12],[.66,-.15],[.74,-.34],[1,-.88]]);
+    const rFz = kf(p, [[0,.34],[.22,-.22],[.30,.32],[.44,.82],[.66,.86],[.74,.78],[1,.34]]);
+    arm(-1, S(-1, rUx, rUy, rUz), S(-1, rFx, rFy, rFz));
+    orientHand(r, -1, S(-1, rFx, rFy, rFz), S(-1, -1, -.22, .25));
+    curlFingers(r, -1, kf(p, [[0,.48],[.22,.65],[.30,.68],[.44,.36],[.66,.48],[.74,.60],[1,.48]]));
+
   } else if (mode === 'panic'){
-    const j = Math.sin(t * 22) * .12; [-1, 1].forEach(g => arm(g, S(g, .7, .75 + j, .3), S(g, .3, 1, .15 + j)));
-  } else {
-    const b = Math.sin(t * 1.7); [-1, 1].forEach(g => { arm(g, S(g, .17, -1, .03), S(g, .07, -1, .2 + .04 * b)); curlFingers(r, g, .42); });
-    turnBone(r.head, up, .15 * Math.sin(t * .5)); turnBone(r.spine, side, .02 * b);
+    const j = Math.sin(t * 19) * .08;
+    hipDropOut = applyStanceLegs(
+      r,
+      .12, .12, .30, -.02, .12,
+      -.06, .12, .24, .02, .10,
+      .02 * Math.sin(t * 11), -.04, 0
+    );
+    turnBone(r.spineLow, side, .16);
+    turnBone(r.spine, side, .12);
+    headMove(.32 + .06 * j, .04 * Math.sin(t * 9), .08 * Math.sin(t * 6));
+    [-1, 1].forEach(g => {
+      const u = S(g, .62, .45 + j, .48);
+      const f = S(g, .28, .85 + j, .32);
+      arm(g, u, f);
+      orientHand(r, g, f.clone(), S(g, -.2, -.4, .85));
+      curlFingers(r, g, .12);
+    });
   }
+  return hipDropOut;
 }
-function poseBuiltin(w, mode, t, k){
-  const a = w.arms; if (!a) return;
-  a.forEach(x => x.rotation.set(0, 0, 0));
-  if (mode === 'inspect'){ a[0].rotation.set(Math.PI * .92, 0, .1 + .05 * Math.sin(t * 2.4)); a[1].rotation.set(Math.PI * .9, 0, -.1); }
-  else if (mode === 'command'){
+
+/* gerakan cadangan untuk model balok bawaan */
+function poseBuiltin(w, mode, t, k, ext){
+  ext = ext || {};
+  const a = w.arms, lg = w.legs;
+  if (a) a.forEach(x => x.rotation.set(0, 0, 0));
+  if (lg) lg.forEach(x => x.rotation.set(0, 0, 0));
+  if (!a) return;
+  if (mode === 'idle'){
+    a[0].rotation.set(.08 + .03 * Math.sin(t * 1.5), 0, .06);
+    a[1].rotation.set(.08 - .03 * Math.sin(t * 1.5), 0, -.06);
+  } else if (mode === 'inspect'){
+    const lt = ext.stateT || (t % 6.5), pUp = seg(lt, .3, 1.3) * (1 - seg(lt, 2.7, 3.6)), pMid = seg(lt, 2.8, 3.7) * (1 - seg(lt, 5.2, 6.1));
+    a[0].rotation.set(2.1 * pUp + 1.15 * pMid + .05 * Math.sin(t * 3.8), 0, .15);
+    a[1].rotation.set(.35, 0, -.12);
+  } else if (mode === 'command'){
     const wv = Math.sin(t * 2.1), p = (Math.sin(t * .7) + 1) * .5;
-    a[0].rotation.set(.65 + .25 * wv, 0, .12 + .08 * p);
+    a[0].rotation.set(.62 + .22 * wv, 0, .12 + .08 * p);
     a[1].rotation.set(.25 + .2 * p * Math.sin(t * 1.7 + 1.2), 0, -.12 - .06 * p);
   } else if (mode === 'beckon'){
     const inv = sm(cl(Math.sin(t * .75) * .9));
     a[0].rotation.set(.2 + .55 * inv + .12 * inv * Math.sin(t * 3.0), 0, .12);
     a[1].rotation.set(.1 + .05 * Math.sin(t * 1.5), 0, -.1);
-  } else if (mode === 'reach'){ a[0].rotation.set(Math.PI * .9 * (k || 0), 0, .2); }
-  else if (mode === 'spread'){ a[0].rotation.z = 1.4; a[1].rotation.z = -1.4; }
-  else if (mode === 'panic'){ a[0].rotation.set(2.4, 0, .7); a[1].rotation.set(2.4, 0, -.7); }
+  } else if (mode === 'walk'){
+    const s = Math.sin(ext.walkPhase || t * 5) * (ext.walkW !== undefined ? ext.walkW : 1);
+    if (lg){ lg[0].rotation.x = .42 * s; lg[1].rotation.x = -.42 * s; }
+    a[0].rotation.x = -.35 * s; a[1].rotation.x = .35 * s;
+  } else if (mode === 'reach'){
+    a[0].rotation.set(Math.PI * .78 * (k || 0), 0, .18);
+  } else if (mode === 'jump1leg'){
+    const p = cl(ext.jumpP !== undefined ? ext.jumpP : .5);
+    const air = seg(p, .25, .40) * (1 - seg(p, .62, .75));
+    if (lg){ lg[0].rotation.x = -.75 * air; lg[1].rotation.x = .52 * air; }
+    a[0].rotation.set(-.5 * air, 0, .2); a[1].rotation.set(.85 * air, 0, -.2);
+  } else if (mode === 'panic'){
+    a[0].rotation.set(2.1, 0, .55); a[1].rotation.set(2.1, 0, -.55);
+  }
 }
+
 /* klip Mixamo: kunci posisi pinggul (in place) & sesuaikan satuan cm/m */
 function fixClip(clip, rig){
   const hips = rig.hips || rig.bones[0]; if (!hips) return clip;
@@ -614,7 +1057,8 @@ AFRAME.registerComponent('rackfall', {
   /* ============ REKAN ============ */
   buildFriend(){
     this.friend = new T.Group(); this.world.add(this.friend);
-    const w = makeWorker(); this.friend.add(w); this.friend.arms = w.arms; this.friend.builtin = w;
+    const w = makeWorker(); this.friend.add(w); this.friend.arms = w.arms; this.friend.legs = w.legs; this.friend.builtin = w;
+    this.friend.walkPhase = 0; this.friend.walkW = 0; this.friend.jumpP = 0; this.friend.hipDrop = 0; this.friend.snapPose = true;
     this.fc = cv(900, 330); this.ft = tex(this.fc);
     this.fBubble = new T.Mesh(new T.PlaneGeometry(1.2, .44), new T.MeshBasicMaterial({map: this.ft, transparent: true, depthTest: false, toneMapped: false}));
     this.fBubble.renderOrder = 10; this.fBubble.visible = false; this.world.add(this.fBubble);
@@ -622,15 +1066,23 @@ AFRAME.registerComponent('rackfall', {
   fSay(t, alert){ drawBubble(this.fc, t, alert); this.ft.needsUpdate = true; this.fBubble.visible = true; },
   faceTo(p){ const d = p.clone().sub(this.friend.position); this.fYaw = Math.atan2(d.x, d.z); },
   /* mode -> klip animasi (jika ada) atau gerakan kode yang dihaluskan */
-  poseFriend(mode, ts, k, dt){
+  poseFriend(mode, ts, k, dt, ext){
     const F = this.friend;
-    F.rotation.y = angLerp(F.rotation.y, this.fYaw, 1 - Math.exp(-dt * 5));
-    if (!F.rig){ poseBuiltin(F, mode, ts, k); return; }
-    const map = {inspect: 'periksa', command: 'bicara', beckon: 'bicara', spread: 'lompat', reach: 'lepasHook', idle: 'diam', panic: 'panik'};
+    ext = ext || { stateT: this.t, walkPhase: F.walkPhase || 0, walkW: F.walkW || 0, jumpP: F.jumpP || 0 };
+    if (F.snapPose) F.rotation.y = this.fYaw;
+    else F.rotation.y = angLerp(F.rotation.y, this.fYaw, 1 - Math.exp(-dt * (mode === 'walk' ? 7 : 5)));
+
+    if (!F.rig){ poseBuiltin(F, mode, ts, k, ext); F.snapPose = false; F.hipDrop = 0; return; }
+
+    const map = {inspect: 'periksa', command: 'bicara', beckon: 'bicara', walk: 'jalan', jump1leg: 'lompat', reach: 'lepasHook', idle: 'diam', panic: 'panik'};
     const key = map[mode], act = F.acts && F.acts[key];
     if (mode !== F.lastMode){ F.lastMode = mode; F.blendT = 0; }
     F.blendT += dt;
-    const R = F.rig, saved = R.bones.map(b => b.quaternion.clone());
+
+    const R = F.rig;
+    const savedQ = R.bones.map(b => b.quaternion.clone());
+    const savedHipsPos = R.hips ? R.hips.position.clone() : null;
+
     if (act){
       if (F.curAct !== act){
         if (F.curAct) F.curAct.stop();
@@ -639,13 +1091,24 @@ AFRAME.registerComponent('rackfall', {
         act.play(); F.curAct = act;
       }
       F.mixer.update(dt);
-      if (F.blendT < .5){ const a = 1 - Math.exp(-dt * 10); R.bones.forEach((b, i) => b.quaternion.copy(saved[i].slerp(b.quaternion, a))); }
+      if (!F.snapPose && F.blendT < .45){
+        const a = 1 - Math.exp(-dt * 10);
+        R.bones.forEach((b, i) => b.quaternion.copy(savedQ[i].slerp(b.quaternion, a)));
+        if (savedHipsPos && R.hips) R.hips.position.lerp(savedHipsPos, 1 - a);
+      }
+      F.hipDrop = 0;
     } else {
       if (F.curAct){ F.curAct.stop(); F.curAct = null; }
-      animateRig(R, mode, ts, k);
-      const a = 1 - Math.exp(-dt * 7);                     // haluskan gerakan kode
-      R.bones.forEach((b, i) => b.quaternion.copy(saved[i].slerp(b.quaternion, a)));
+      F.hipDrop = animateRig(R, mode, ts, k, ext) || 0;
+      const spd = mode === 'jump1leg' ? 14 : (mode === 'walk' ? 11 : (mode === 'panic' ? 12 : 7.5));
+      const a = F.snapPose ? 1 : (1 - Math.exp(-dt * spd));
+      R.bones.forEach((b, i) => b.quaternion.copy(savedQ[i].slerp(b.quaternion, a)));
+      if (savedHipsPos && R.hips){
+        const target = R.hips.position.clone();
+        R.hips.position.copy(savedHipsPos).lerp(target, a);
+      }
     }
+    F.snapPose = false;
   },
   jumpDur(){ const a = this.friend.acts && this.friend.acts.lompat; return a ? Math.min(3, Math.max(1.2, a.getClip().duration)) : 0; },
 
@@ -785,7 +1248,7 @@ AFRAME.registerComponent('rackfall', {
     // rekan kerja + klip animasi
     this.glb(A.pekerja, 'pekerja (rekan)', g => {
       fit(g.scene); const F = this.friend; F.remove(F.builtin); F.add(g.scene);
-      F.rig = makeRig(g.scene); F.arms = null;
+      F.rig = makeRig(g.scene); F.arms = null; F.legs = null;
       if (!F.rig || F.rig.found < 4){ F.rig = null; return; }
       F.acts = {};
       if (g.animations.length){
@@ -797,6 +1260,9 @@ AFRAME.registerComponent('rackfall', {
           if (clip) F.acts[key] = F.mixer.clipAction(fixClip(clip.clone(), F.rig));
         });
       }
+      // snap instan ke pose standby agar tidak pernah berkedip T-pose saat spawn
+      F.curAct = null; F.lastMode = null; F.blendT = 0; F.snapPose = true;
+      this.poseFriend(this.fMode || 'idle', 0, 0, .016);
       console.log('[ASET] klip rekan terpakai: ' + (Object.keys(F.acts).join(', ') || 'tidak ada (gerakan kode)'));
     });
     // lengan operator
@@ -890,8 +1356,21 @@ AFRAME.registerComponent('rackfall', {
     const R = this.rig.object3D; R.position.copy(O_START); R.rotation.set(0, RIG_YAW, 0, 'YXZ');
     this.prevRig.copy(R.position); this.prevQ.copy(R.quaternion); this.vigK = 0;
     const lc = this.cam.components['look-controls']; if (lc && lc.yawObject && !this.el.is('vr-mode')){ lc.yawObject.rotation.y = 0; lc.pitchObject.rotation.x = 0; }
-    this.friend.position.copy(F_START); this.fYaw = Math.atan2(1, 0); this.friend.rotation.set(0, this.fYaw, 0); this.fMode = 'inspect';
-    this.fHooked = true; this.oHooked = true; this.fRope.init = false; this.oRope.init = false;
+    const F = this.friend;
+    F.position.copy(F_START);
+    // hadapkan pekerja secara natural ke arah tiang/beam Rack A saat spawn dalam posisi standby
+    this.fYaw = Math.atan2(F_INSPECT_PT.x - F_START.x, F_INSPECT_PT.z - F_START.z);
+    F.rotation.set(0, this.fYaw, 0);
+    if (F.curAct){ F.curAct.stop(); F.curAct = null; }
+    F.lastMode = null; F.blendT = 0; F.walkPhase = 0; F.walkW = 0; F.jumpP = 0; F.hipDrop = 0; F.snapPose = true;
+    this.fMode = 'idle';
+    this.prevFriendPos = F_START.clone();
+    this.fHooked = true; this.oHooked = true;
+    // reset tali harness langsung ke titik anchor agar tidak menyabet dari koordinat (0,0,0)
+    const back = V(-Math.sin(this.fYaw), 0, -Math.cos(this.fYaw));
+    this.fRope.reset(F_START.clone().add(V(0, A.pekerja.tinggiDRing || 1.32, 0)).addScaledVector(back, .14), F_ANCHOR.clone().add(V(0, -.07, 0)));
+    this.oRope.init = false;
+    this.poseFriend('idle', 0, 0, .016);
     this.bubble.visible = false; this.fBubble.visible = false; this.mark.visible = false;
     this.fadeM.opacity = 0; this.drips = []; this.splats = []; this.blood(0, 0);
     this.placePanel();
@@ -922,36 +1401,84 @@ AFRAME.registerComponent('rackfall', {
   tick(time, dms){
     const dt = Math.min(dms || 16, 50) / 1000, ts = time / 1000; this.t += dt;
     const R = this.rig.object3D, F = this.friend, st = this.state;
-    const fHead = F.position.clone().add(V(0, 1.6, 0));
+    const fHead = F.position.clone().add(V(0, 1.6 - (F.hipDrop || 0), 0));
 
     // ---------------- REKAN ----------------
+    if (st === 'intro'){
+      this.fYaw = Math.atan2(F_INSPECT_PT.x - F_START.x, F_INSPECT_PT.z - F_START.z);
+      this.fMode = 'idle';
+    }
+    if (st === 'inspect'){
+      this.fYaw = Math.atan2(F_INSPECT_PT.x - F_START.x, F_INSPECT_PT.z - F_START.z);
+      this.fMode = 'inspect';
+    }
     if (st === 'friendTalk'){ this.faceTo(R.position); this.fMode = 'command'; }
     if (st === 'friendUnhook'){
-      const k = eio(cl(this.t / 1.6)); F.position.lerpVectors(F_START, F_EDGE, k);
-      this.fYaw = Math.atan2(F_ANCHOR.x - F.position.x, F_ANCHOR.z - F.position.z - .3);
-      this.fMode = this.t > 1.2 && this.t < 3.4 ? 'reach' : 'idle';
-      this.fReach = cl((this.t - 1.2) / .7) * cl((3.4 - this.t) / .6);
-      if (this.t > 2.5 && this.fHooked){ this.fHooked = false; SND.clink(); }
-      if (this.t > 3.8){ this.go('friendJump'); this.fSay('Hup!'); this.fYaw = Math.atan2(1, 0); }
+      const walkDur = 1.85;
+      if (this.t < walkDur){
+        const k = eio(cl(this.t / walkDur));
+        const prev = F.position.clone();
+        F.position.lerpVectors(F_START, F_EDGE, k);
+        const stepDist = F.position.distanceTo(prev);
+        const speed = stepDist / Math.max(dt, 1e-3);
+        F.walkPhase = (F.walkPhase || 0) + stepDist * (Math.PI / .40);
+        F.walkW = cl(speed / .42);
+        // hadap ke arah melangkah saat berpindah posisi
+        this.fYaw = Math.atan2(F_EDGE.x - F_START.x, F_EDGE.z - F_START.z);
+        this.fMode = 'walk';
+        const stepIdx = Math.floor(F.walkPhase / Math.PI);
+        if (stepIdx !== this.flags.fst && F.walkW > .25){ this.flags.fst = stepIdx; SND.step(); }
+      } else {
+        F.position.copy(F_EDGE);
+        F.walkW = Math.max(0, (F.walkW || 0) - dt * 6);
+        if (this.t < 3.55){
+          // hadap ke sling anchor lalu raih & lepas hook
+          this.fYaw = Math.atan2(F_ANCHOR.x - F.position.x, F_ANCHOR.z - F.position.z);
+          this.fMode = 'reach';
+          this.fReach = cl((this.t - walkDur) / .60) * cl((3.55 - this.t) / .45);
+          if (this.t > 2.75 && this.fHooked){ this.fHooked = false; SND.clink(); }
+        } else {
+          // hadap ke Rack B bersiap melompat
+          this.fYaw = Math.atan2(1, 0);
+          this.fMode = 'idle';
+        }
+      }
+      if (this.t > 4.05){ this.go('friendJump'); this.fSay('Hup!'); this.fYaw = Math.atan2(1, 0); F.jumpP = 0; }
     }
     if (st === 'friendJump'){
-      this.fYaw = Math.atan2(1, 0); this.fMode = 'spread';
-      const D = this.jumpDur(), J = A.pekerja.lompat || {mulai: .35, lama: .4}, pre = D ? J.mulai * D : .5, fl = D ? J.lama * D : .85, end = D ? D + .3 : pre + fl + .9;
-      if (this.t < pre){ F.position.copy(F_EDGE); if (!D) F.position.y = H - .12 * sm(this.t / pre); }
-      else { const k = cl((this.t - pre) / fl); F.position.lerpVectors(F_EDGE, F_LAND, sm(k)); F.position.y = H + Math.sin(Math.PI * k) * .5;
-        if (k >= 1 && !this.flags.fl){ this.flags.fl = 1; SND.land(); } }
-      if (this.t > Math.max(end, pre + fl + .9)){ this.go('friendWait'); this.fSay('Ayo, gampang!\nLompat saja!'); SND.say('Ayo, gampang. Lompat saja!'); }
+      this.fYaw = Math.atan2(1, 0);
+      this.fMode = 'jump1leg';
+      const D = this.jumpDur() || 1.85;
+      const p = cl(this.t / D);
+      F.jumpP = p;
+      const tStart = .26, tLand = .66;
+      if (p < tStart){
+        F.position.copy(F_EDGE);
+      } else if (p < tLand){
+        // gerak proyektil: kecepatan mendatar konstan + kurva parabola alami
+        const u = cl((p - tStart) / (tLand - tStart));
+        F.position.lerpVectors(F_EDGE, F_LAND, u);
+        F.position.y = H + 4 * .44 * u * (1 - u);
+      } else {
+        F.position.copy(F_LAND);
+        if (!this.flags.fl){ this.flags.fl = 1; SND.land(); }
+        if (p >= .78 && !this.flags.fl2){ this.flags.fl2 = 1; SND.step(); }
+      }
+      if (p > .88) this.faceTo(R.position);
+      if (this.t > D + .12){ this.go('friendWait'); this.fSay('Ayo, gampang!\nLompat saja!'); SND.say('Ayo, gampang. Lompat saja!'); }
     }
     if (st === 'friendWait'){ this.faceTo(R.position); this.fMode = 'command'; }
     if (['decide', 'opUnhook', 'opWalk', 'opLook'].includes(st)){ this.faceTo(R.position); this.fMode = 'beckon'; }
     if (st === 'opJump'){ this.faceTo(R.position); this.fMode = 'idle'; }
     if (st === 'fall' || st === 'ground'){ this.fMode = 'panic'; }
+
     this.poseFriend(this.fMode, ts, this.fMode === 'reach' ? this.fReach : 0, dt);
+
     if (this.fBubble.visible){ this.fBubble.position.copy(fHead).add(V(0, .45, 0)); const cp = new T.Vector3(); this.cam.object3D.getWorldPosition(cp); this.fBubble.lookAt(cp); }
 
     // ---------------- LANYARD (tali melengkung + snap hook) ----------------
     const yawF = F.rotation.y, back = V(-Math.sin(yawF), 0, -Math.cos(yawF));
-    const fDring = F.position.clone().add(V(0, A.pekerja.tinggiDRing || 1.32, 0)).addScaledVector(back, .14);
+    const fDring = F.position.clone().add(V(0, (A.pekerja.tinggiDRing || 1.32) - (F.hipDrop || 0), 0)).addScaledVector(back, .14);
     if (this.fHooked){ this.fRope.step(fDring, F_ANCHOR.clone().add(V(0, -.07, 0)), dt); this.placeHook(this.fHook, F_ANCHOR.clone().add(V(0, -.09, 0)), fDring, false); }
     else { this.fRope.step(fDring, null, dt); const e = this.fRope.end(); this.placeHook(this.fHook, e, this.fRope.p[this.fRope.n - 2], false); }
     this.cam.object3D.getWorldPosition(_cp);
