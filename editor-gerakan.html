@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editor Gerakan Pekerja - PTDI VR Safety</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",Roboto,Arial,sans-serif;background:#0d1a28;color:#e8eef4;height:100vh;display:flex;overflow:hidden}
+  #view{flex:1;position:relative;min-width:0}
+  #view canvas{display:block;width:100%;height:100%;cursor:grab}
+  #info{position:absolute;left:12px;top:10px;font-size:12px;color:#9fb2c6;background:rgba(13,26,40,.7);padding:6px 10px;border-radius:8px}
+  #home{position:absolute;left:12px;bottom:12px;color:#fff;text-decoration:none;font-size:13px;background:#1d3550;padding:8px 12px;border-radius:8px}
+  #panel{width:360px;max-width:46vw;background:#13263a;border-left:1px solid #213a54;overflow-y:auto;padding:14px}
+  h1{font-size:16px;margin:0 0 2px}
+  .sub{font-size:12px;color:#9fb2c6;margin-bottom:12px}
+  .box{background:#0f2133;border:1px solid #213a54;border-radius:10px;padding:10px;margin-bottom:10px}
+  .box h2{font-size:12px;letter-spacing:1px;color:#ffb020;margin:0 0 8px}
+  label{font-size:12px;color:#cfe0f0}
+  .row{display:flex;gap:6px;align-items:center;margin:5px 0;flex-wrap:wrap}
+  select,input[type=text],input[type=number]{background:#0b1622;color:#fff;border:1px solid #2c4058;border-radius:6px;padding:5px 6px;font-size:12px}
+  input[type=number]{width:64px}
+  button{background:#2b3f55;color:#fff;border:0;border-radius:7px;padding:6px 10px;font-size:12px;cursor:pointer}
+  button:hover{background:#3d5876} button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #ffb020}
+  button.pri{background:#ffb020;color:#13202c;font-weight:700} button.pri:hover{background:#ffd060}
+  button.del{background:#7a2a2a}
+  #keys button{min-width:44px} #keys button.on{background:#ffb020;color:#13202c;font-weight:700}
+  .sl{display:grid;grid-template-columns:96px 1fr 44px;gap:6px;align-items:center;margin:3px 0}
+  .sl span{font-size:11px;color:#9fb2c6} .sl output{font-size:11px;text-align:right}
+  .sl input{width:100%}
+  .grp{font-size:11px;color:#ffb020;margin:8px 0 2px}
+  #msg{font-size:12px;color:#3ccf7a;min-height:16px}
+  textarea{width:100%;height:120px;background:#0b1622;color:#cfe0f0;border:1px solid #2c4058;border-radius:6px;font:11px Consolas,monospace;display:none}
+  #time{width:100%}
+</style>
+<script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+<script src="gerakan.js"></script>
+</head>
+<body>
+<div id="view">
+  <div id="info">Drag = putar &nbsp;|&nbsp; Scroll = zoom</div>
+  <a id="home" href="index.html">&larr; Home</a>
+</div>
+<div id="panel">
+  <h1>Editor Gerakan Pekerja</h1>
+  <div class="sub">Atur pose kunci, lalu download <b>gerakan.js</b> dan unggah ke GitHub. Berlaku untuk semua modul.</div>
+
+  <div class="box"><h2>MODEL</h2>
+    <div class="row"><input id="mfile" type="text" value="models/pekerja_harness.glb, models/pekerja.glb" style="flex:1" aria-label="File model">
+      <button type="button" id="mload">Muat</button></div>
+    <div class="row"><span id="mstat" style="font-size:11px;color:#9fb2c6">-</span></div>
+  </div>
+
+  <div class="box"><h2>GERAKAN</h2>
+    <div class="row"><select id="clip" style="flex:1" aria-label="Pilih gerakan"></select>
+      <button type="button" id="cnew">+ Baru</button><button type="button" class="del" id="cdel">Hapus</button></div>
+    <div class="row"><label>Durasi (detik) <input id="cdur" type="number" step="0.1" min="0.2" max="20"></label>
+      <label><input id="cloop" type="checkbox"> Ulang (loop)</label></div>
+    <div class="row"><input id="cket" type="text" placeholder="Keterangan" style="flex:1" aria-label="Keterangan"></div>
+  </div>
+
+  <div class="box"><h2>PUTAR</h2>
+    <div class="row"><button type="button" class="pri" id="play">&#9654; Putar</button>
+      <label>Kecepatan <select id="speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option></select></label>
+      <span id="tlab" style="font-size:12px">0.00 s</span></div>
+    <input id="time" type="range" min="0" max="1" step="0.01" value="0" aria-label="Waktu">
+  </div>
+
+  <div class="box"><h2>KEYFRAME (POSE KUNCI)</h2>
+    <div class="row" id="keys"></div>
+    <div class="row"><button type="button" id="kadd">+ Keyframe di waktu ini</button>
+      <button type="button" class="del" id="kdel">Hapus keyframe</button></div>
+    <div class="row"><label>Waktu keyframe <input id="kt" type="number" step="0.05" min="0"></label>
+      <button type="button" id="kreset">Reset ke pose diam</button></div>
+    <div id="sliders"></div>
+  </div>
+
+  <div class="box"><h2>SIMPAN</h2>
+    <div class="row"><button type="button" class="pri" id="dl">Download gerakan.js</button><button type="button" id="cp">Salin data</button></div>
+    <div id="msg" aria-live="polite"></div>
+    <textarea id="out" aria-label="Data gerakan"></textarea>
+  </div>
+</div>
+
+<script>
+(function(){
+  var T = THREE, G = window.GERAKAN;
+  if (!G){ document.getElementById('msg').textContent = 'gerakan.js tidak ditemukan di folder yang sama.'; return; }
+  var DATA = JSON.parse(JSON.stringify(G.KLIP));
+  var $ = function(id){ return document.getElementById(id); };
+  var cur = Object.keys(DATA)[0], selKey = 0, playing = false, t = 0;
+
+  /* ---------- three.js viewport ---------- */
+  var view = $('view'), R = new T.WebGLRenderer({antialias: true});
+  R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  if ('outputColorSpace' in R) R.outputColorSpace = T.SRGBColorSpace;
+  view.appendChild(R.domElement);
+  var S = new T.Scene(); S.background = new T.Color('#1b2a3a');
+  var cam = new T.PerspectiveCamera(40, 1, .05, 100);
+  S.add(new T.HemisphereLight('#ffffff', '#445566', 1.6));
+  var dl = new T.DirectionalLight('#ffffff', 1.6); dl.position.set(2, 4, 3); S.add(dl);
+  S.add(new T.GridHelper(6, 12, '#3d5876', '#22364a'));
+  var holder = new T.Group(); S.add(holder);
+  var yaw = .5, dist = 3.6;
+  function placeCam(){ cam.position.set(Math.sin(yaw) * dist, 1.15, Math.cos(yaw) * dist); cam.lookAt(0, .95, 0); }
+  function resize(){ var w = view.clientWidth, h = view.clientHeight; R.setSize(w, h, false); cam.aspect = w / Math.max(1, h); cam.updateProjectionMatrix(); }
+  window.addEventListener('resize', resize); resize(); placeCam();
+  var drag = null;
+  R.domElement.addEventListener('pointerdown', function(e){ drag = e.clientX; R.domElement.setPointerCapture(e.pointerId); });
+  R.domElement.addEventListener('pointermove', function(e){ if (drag === null) return; yaw -= (e.clientX - drag) * .01; drag = e.clientX; placeCam(); });
+  R.domElement.addEventListener('pointerup', function(){ drag = null; });
+  R.domElement.addEventListener('wheel', function(e){ e.preventDefault(); dist = Math.max(1.4, Math.min(8, dist + e.deltaY * .003)); placeCam(); }, {passive: false});
+
+  /* ---------- model ---------- */
+  var rig = null, model = null;
+  function setModel(sc, nama){
+    if (model) holder.remove(model);
+    model = sc; holder.add(sc);
+    sc.updateMatrixWorld(true);
+    var b = new T.Box3().setFromObject(sc, true), sz = new T.Vector3(); b.getSize(sz);
+    sc.scale.multiplyScalar(1.75 / Math.max(sz.y, 1e-6)); sc.updateMatrixWorld(true);
+    b = new T.Box3().setFromObject(sc, true); var c = new T.Vector3(); b.getCenter(c);
+    sc.position.sub(new T.Vector3(c.x, b.min.y, c.z));
+    sc.traverse(function(o){ o.frustumCulled = false; });
+    rig = G.buatRig(sc);
+    var L = rig ? G.lengkapi(rig) : null;
+    var ok = L ? ['armL','armR','foreL','foreR','legL','legR','head'].filter(function(k){ return L[k]; }).length : 0;
+    $('mstat').textContent = nama + ' | tulang dikenali ' + ok + '/7' + (ok < 7 ? ' (sebagian gerakan tidak tampil)' : '');
+  }
+  function manekin(){
+    var root = new T.Group();
+    var suit = new T.MeshStandardMaterial({color:'#2aa59a'}), skin = new T.MeshStandardMaterial({color:'#c99a74'}), glove = new T.MeshStandardMaterial({color:'#333'}), belt = new T.MeshStandardMaterial({color:'#e8c21e'}), wh = new T.MeshStandardMaterial({color:'#f2f2f2'});
+    function B(n, p, x, y, z){ var b = new T.Bone(); b.name = 'mixamorig:' + n; b.position.set(x, y, z); p.add(b); return b; }
+    function seg(b, l, d, r, m){ var g = new T.Mesh(new T.CylinderGeometry(r * .85, r, l, 12), m); d = d.clone().normalize(); g.position.copy(d.clone().multiplyScalar(l / 2)); g.quaternion.setFromUnitVectors(new T.Vector3(0,1,0), d); b.add(g); }
+    var hips = B('Hips', root, 0, .95, 0), sp = B('Spine', hips, 0, .1, 0), sp1 = B('Spine1', sp, 0, .15, 0), sp2 = B('Spine2', sp1, 0, .15, 0);
+    var tor = new T.Mesh(new T.BoxGeometry(.38,.5,.22), suit); tor.position.y = .22; sp.add(tor);
+    var bl = new T.Mesh(new T.BoxGeometry(.4,.06,.24), belt); hips.add(bl);
+    var neck = B('Neck', sp2, 0, .15, 0), head = B('Head', neck, 0, .08, 0); B('HeadTop_End', head, 0, .22, 0);
+    var h = new T.Mesh(new T.SphereGeometry(.11, 16, 12), skin); h.position.y = .1; head.add(h);
+    var hl = new T.Mesh(new T.SphereGeometry(.13, 16, 8, 0, 6.3, 0, 1.6), wh); hl.position.y = .13; head.add(hl);
+    var ns = new T.Mesh(new T.BoxGeometry(.03,.03,.05), skin); ns.position.set(0,.1,.11); head.add(ns);
+    [['Right',-1],['Left',1]].forEach(function(s){ var n = s[0], g = s[1];
+      var sh = B(n+'Shoulder', sp2, g*.06, .1, 0), a = B(n+'Arm', sh, g*.12, 0, 0), f = B(n+'ForeArm', a, g*.28, 0, 0), hd = B(n+'Hand', f, g*.26, 0, 0);
+      seg(a, .28, new T.Vector3(g,0,0), .05, suit); seg(f, .26, new T.Vector3(g,0,0), .042, suit);
+      var p = new T.Mesh(new T.BoxGeometry(.09,.028,.085), glove); p.position.x = g*.045; hd.add(p);
+      [['Index',.03],['Middle',0],['Ring',-.025],['Pinky',-.045]].forEach(function(q){ var b = B(n+'Hand'+q[0]+'1', hd, g*.09, 0, q[1]);
+        for (var k = 1; k <= 3; k++){ seg(b, .018, new T.Vector3(g,0,0), .01, glove); b = B(n+'Hand'+q[0]+(k+1), b, g*.018, 0, 0); } });
+      var u = B(n+'UpLeg', hips, g*.1, -.05, 0), l = B(n+'Leg', u, 0, -.43, 0), ft = B(n+'Foot', l, 0, -.42, 0); B(n+'ToeBase', ft, 0, -.05, .12);
+      seg(u, .43, new T.Vector3(0,-1,0), .07, suit); seg(l, .42, new T.Vector3(0,-1,0), .055, suit);
+      var sh2 = new T.Mesh(new T.BoxGeometry(.1,.06,.24), glove); sh2.position.set(0,-.03,.06); ft.add(sh2); });
+    return root;
+  }
+  function loadModel(){
+    var files = $('mfile').value.split(',').map(function(s){ return s.trim(); }).filter(Boolean);
+    var L = new T.GLTFLoader();
+    $('mstat').textContent = 'Memuat...';
+    (function next(){
+      var f = files.shift();
+      if (!f){ setModel(manekin(), 'Manekin bawaan (model tidak ditemukan)'); return; }
+      L.load(encodeURI(f), function(g){ try { setModel(g.scene, f); } catch(e){ console.error(e); next(); } }, null, function(){ next(); });
+    })();
+  }
+  $('mload').addEventListener('click', loadModel);
+
+  /* ---------- UI ---------- */
+  function clip(){ return DATA[cur]; }
+  function keysSorted(){ return clip().kunci.slice().sort(function(a, b){ return a.t - b.t; }); }
+  function fillClips(){
+    $('clip').innerHTML = '';
+    Object.keys(DATA).forEach(function(n){ var o = document.createElement('option'); o.value = n; o.textContent = n; $('clip').appendChild(o); });
+    $('clip').value = cur;
+  }
+  function refreshClip(){
+    var c = clip();
+    $('cdur').value = c.durasi; $('cloop').checked = !!c.ulang; $('cket').value = c.keterangan || '';
+    $('time').max = c.durasi;
+    c.kunci.sort(function(a, b){ return a.t - b.t; });
+    selKey = Math.min(selKey, c.kunci.length - 1);
+    refreshKeys();
+  }
+  function refreshKeys(){
+    var c = clip(), box = $('keys'); box.innerHTML = '';
+    c.kunci.forEach(function(k, i){
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = (+k.t).toFixed(2) + 's';
+      if (i === selKey) b.className = 'on';
+      b.addEventListener('click', function(){ selKey = i; playing = false; updPlay(); t = c.kunci[i].t; refreshKeys(); });
+      box.appendChild(b);
+    });
+    var k = c.kunci[selKey];
+    $('kt').value = k ? k.t : '';
+    buildSliders();
+  }
+  function buildSliders(){
+    var box = $('sliders'), k = clip().kunci[selKey]; box.innerHTML = '';
+    if (!k){ box.textContent = 'Belum ada keyframe.'; return; }
+    var lastG = '';
+    G.PARAM.forEach(function(p){
+      if (p.grup !== lastG){ var h = document.createElement('div'); h.className = 'grp'; h.textContent = p.grup; box.appendChild(h); lastG = p.grup; }
+      var row = document.createElement('div'); row.className = 'sl';
+      var lab = document.createElement('span'); lab.textContent = p.label;
+      var inp = document.createElement('input'); inp.type = 'range'; inp.min = p.min; inp.max = p.max; inp.step = 1;
+      inp.setAttribute('aria-label', p.grup + ' ' + p.label);
+      var val = k[p.k] !== undefined ? k[p.k] : G.DEF[p.k];
+      inp.value = val;
+      var out = document.createElement('output'); out.textContent = Math.round(val);
+      inp.addEventListener('input', function(){ var v = Math.max(p.min, Math.min(p.max, +inp.value || 0)); k[p.k] = v; out.textContent = Math.round(v); playing = false; updPlay(); t = k.t; });
+      row.appendChild(lab); row.appendChild(inp); row.appendChild(out); box.appendChild(row);
+    });
+  }
+  function updPlay(){ $('play').innerHTML = playing ? '&#10073;&#10073; Jeda' : '&#9654; Putar'; }
+  function msg(s){ $('msg').textContent = s; }
+
+  $('clip').addEventListener('change', function(){ cur = $('clip').value; selKey = 0; t = 0; refreshClip(); });
+  $('cdur').addEventListener('change', function(){ var v = Math.max(.2, Math.min(20, +$('cdur').value || 1)); clip().durasi = v; $('cdur').value = v; $('time').max = v; });
+  $('cloop').addEventListener('change', function(){ clip().ulang = $('cloop').checked; });
+  $('cket').addEventListener('input', function(){ clip().keterangan = $('cket').value; });
+  $('cnew').addEventListener('click', function(){
+    var n = (prompt('Nama gerakan baru (tanpa spasi), mis. "angkatTangan":') || '').trim().replace(/[^A-Za-z0-9_]/g, '');
+    if (!n) return; if (DATA[n]){ msg('Nama sudah ada.'); return; }
+    DATA[n] = {durasi: 2, ulang: true, keterangan: '', kunci: [{t: 0}, {t: 2}]}; cur = n; selKey = 0; fillClips(); refreshClip(); msg('Gerakan "' + n + '" dibuat.');
+  });
+  $('cdel').addEventListener('click', function(){
+    if (Object.keys(DATA).length <= 1) return;
+    if (!confirm('Hapus gerakan "' + cur + '"? Modul yang memakai nama ini akan memakai pose diam.')) return;
+    delete DATA[cur]; cur = Object.keys(DATA)[0]; selKey = 0; fillClips(); refreshClip();
+  });
+  $('play').addEventListener('click', function(){ playing = !playing; updPlay(); });
+  $('time').addEventListener('input', function(){ t = +$('time').value; playing = false; updPlay(); });
+  $('kadd').addEventListener('click', function(){
+    var c = clip(), p = G.sampel(cur, t, DATA), k = {t: +t.toFixed(2)};
+    G.PARAM.forEach(function(q){ var v = Math.round(p[q.k]); if (v !== G.DEF[q.k]) k[q.k] = v; });
+    c.kunci = c.kunci.filter(function(x){ return Math.abs(x.t - k.t) > .001; }); c.kunci.push(k);
+    c.kunci.sort(function(a, b){ return a.t - b.t; }); selKey = c.kunci.indexOf(k); refreshKeys(); msg('Keyframe ditambahkan di ' + k.t + ' s.');
+  });
+  $('kdel').addEventListener('click', function(){ var c = clip(); if (c.kunci.length <= 1) return; c.kunci.splice(selKey, 1); selKey = Math.max(0, selKey - 1); refreshKeys(); });
+  $('kt').addEventListener('change', function(){
+    var c = clip(), k = c.kunci[selKey]; if (!k) return;
+    k.t = Math.max(0, Math.min(c.durasi, +$('kt').value || 0)); c.kunci.sort(function(a, b){ return a.t - b.t; }); selKey = c.kunci.indexOf(k); t = k.t; refreshKeys();
+  });
+  $('kreset').addEventListener('click', function(){ var k = clip().kunci[selKey]; if (!k) return; Object.keys(k).forEach(function(n){ if (n !== 't') delete k[n]; }); buildSliders(); });
+
+  /* ---------- simpan ---------- */
+  function bersih(){
+    var o = {};
+    Object.keys(DATA).forEach(function(n){
+      var c = DATA[n];
+      o[n] = {durasi: +(+c.durasi).toFixed(2), ulang: !!c.ulang, keterangan: c.keterangan || '', kunci: c.kunci.map(function(k){
+        var x = {t: +(+k.t).toFixed(2)};
+        G.PARAM.forEach(function(q){ if (k[q.k] !== undefined && Math.round(k[q.k]) !== G.DEF[q.k]) x[q.k] = Math.round(k[q.k]); });
+        return x; })};
+    });
+    return o;
+  }
+  function blokKlip(){
+    var o = bersih(), s = 'var KLIP = {\n';
+    var names = Object.keys(o);
+    names.forEach(function(n, i){
+      var c = o[n];
+      s += '  ' + JSON.stringify(n) + ': { "durasi": ' + c.durasi + ', "ulang": ' + c.ulang + ', "keterangan": ' + JSON.stringify(c.keterangan) + ', "kunci": [\n';
+      s += c.kunci.map(function(k){ return '    ' + JSON.stringify(k); }).join(',\n');
+      s += '\n  ]}' + (i < names.length - 1 ? ',' : '') + '\n';
+    });
+    return s + '};';
+  }
+  $('dl').addEventListener('click', function(){
+    var blok = '/*KLIP-MULAI*/\n' + blokKlip() + '\n/*KLIP-SELESAI*/';
+    fetch('gerakan.js', {cache: 'no-store'}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(txt){
+      if (txt.indexOf('/*KLIP-MULAI*/') < 0) throw 0;
+      var baru = txt.replace(/\/\*KLIP-MULAI\*\/[\s\S]*?\/\*KLIP-SELESAI\*\//, function(){ return blok; });
+      var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([baru], {type: 'text/javascript'}));
+      a.download = 'gerakan.js'; document.body.appendChild(a); a.click(); a.remove();
+      msg('gerakan.js terdownload. Unggah ke GitHub (timpa file lama).');
+    }).catch(function(){
+      $('out').style.display = 'block'; $('out').value = blok;
+      msg('Tidak bisa membaca gerakan.js. Salin teks di bawah, lalu ganti bagian KLIP-MULAI s/d KLIP-SELESAI di gerakan.js.');
+    });
+  });
+  $('cp').addEventListener('click', function(){
+    var blok = '/*KLIP-MULAI*/\n' + blokKlip() + '\n/*KLIP-SELESAI*/';
+    $('out').style.display = 'block'; $('out').value = blok; $('out').select();
+    try { document.execCommand('copy'); msg('Data disalin.'); } catch(e){ msg('Salin manual dari kotak di bawah.'); }
+  });
+
+  /* ---------- loop ---------- */
+  var last = performance.now();
+  function loop(now){
+    var dt = Math.min(.05, (now - last) / 1000); last = now;
+    var c = clip();
+    if (playing){ t += dt * (+$('speed').value || 1); if (t > c.durasi) t = c.ulang ? t % c.durasi : 0; }
+    $('time').value = t; $('tlab').textContent = t.toFixed(2) + ' s';
+    if (rig) G.terapkanPose(rig, G.sampel(cur, t, DATA));
+    R.render(S, cam);
+    requestAnimationFrame(loop);
+  }
+  fillClips(); refreshClip(); loadModel(); requestAnimationFrame(loop);
+  window.__editor = {DATA: DATA, setT: function(x){ t = x; }, setClip: function(n){ cur = n; refreshClip(); }, rig: function(){ return rig; }};
+})();
+</script>
+</body>
+</html>
