@@ -18,7 +18,8 @@ const CFG = {
   kecepatanLari: 3.6,                 // m/s (bisa diubah lewat slider)
   waktuTabrak: 4.7,                   // detik
   waktuPanel: 8.5,                    // detik
-  jumlahKertas: 38
+  jumlahKertas: 38,
+  folderSuara: 'suara/kantor/'       // file percakapan & rintihan (.mp3)
 };
 
 /* ======================= DIMENSI RUANG (meter) ======================= */
@@ -726,15 +727,36 @@ function updateOverlay(dt){
 /* =====================================================================
    AUDIO PROSEDURAL (Web Audio API, tanpa file mp3)
    ===================================================================== */
+const SUARA_KANTOR = ['obrolan-kantor', 'permisi', 'rekan-panggil', 'pekerja-jawab', 'teriak', 'rintih1', 'rintih2', 'rintih3', 'rintih4', 'rekan-kaget', 'rekan-tenang', 'p3k'];
 const AU = {
-  ac: null, out: null, lp: null, hum: [],
+  ac: null, out: null, lp: null, hum: [], raw: {}, buf2: {}, aktif: [], obrolan: null,
   init(){
     if (this.ac){ if (this.ac.state !== 'running') this.ac.resume(); return true; }
     try { this.ac = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ return false; }
     this.lp = this.ac.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 20000;
     this.out = this.ac.createGain(); this.out.gain.value = .9; this.out.connect(this.lp).connect(this.ac.destination);
+    this.decodeSemua();
     return true;
   },
+  // ---- file percakapan & rintihan (folder suara/kantor/) ----
+  ambilFile(){
+    SUARA_KANTOR.forEach(n => fetch(CFG.folderSuara + n + '.mp3').then(r => r.ok ? r.arrayBuffer() : null)
+      .then(b => { if (b){ this.raw[n] = b; if (this.ac) this.decodeSatu(n); } }).catch(() => {}));
+  },
+  decodeSatu(n){ const b = this.raw[n]; if (!b || this.buf2[n]) return; this.raw[n] = null;
+    this.ac.decodeAudioData(b, d => { this.buf2[n] = d; }, () => console.warn('[SUARA] gagal decode', n)); },
+  decodeSemua(){ Object.keys(this.raw).forEach(n => this.decodeSatu(n)); },
+  ada(n){ return !!this.buf2[n]; },
+  putar(n, pan, gain, loop){
+    const C = this.ac, b = this.buf2[n]; if (!C || !b) return null;
+    const src = C.createBufferSource(), g = C.createGain(); src.buffer = b; src.loop = !!loop; g.gain.value = gain;
+    let node = src.connect(g); let p = null;
+    if (C.createStereoPanner){ p = C.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan || 0)); node = node.connect(p); }
+    node.connect(this.out); src.start();
+    const o = { src, g, p }; this.aktif.push(o); src.onended = () => { this.aktif = this.aktif.filter(x => x !== o); };
+    return o;
+  },
+  stopSuara(){ this.aktif.forEach(o => { try { o.src.stop(); } catch(e){} }); this.aktif = []; this.obrolan = null; },
   buf(sec, brown){ const C = this.ac, b = C.createBuffer(1, Math.floor(C.sampleRate * sec), C.sampleRate), d = b.getChannelData(0); let last = 0;
     for (let i = 0; i < d.length; i++){ const w = Math.random() * 2 - 1; if (brown){ last = (last + .02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w; } return b; },
   noise(sec, type, f, q, gain, t0, att, dec, pan){
@@ -858,7 +880,7 @@ const A_MULAI = .55;                 // detik karyawan mulai muncul dari lorong 
 const W_REBAH = V3(.98, 0, -2.93);   // posisi pinggul saat terlentang di ambang pintu
 
 function resetCerita(){
-  S.t = 0; S.hitStop = 0; S.dipukul = false; S.jatuhBunyi = false; S.nextOpStep = .35; S.nextRunStep = 1.0; S.nextNapas = 1.4; S.phase = 0; S.detak = 0;
+  S.t = 0; S.ev = new Set(); S.nextRintih = 0; S.iRintih = 0; AU.stopSuara(); S.hitStop = 0; S.dipukul = false; S.jatuhBunyi = false; S.nextOpStep = .35; S.nextRunStep = 1.0; S.nextNapas = 1.4; S.phase = 0; S.detak = 0;
   dolly.position.copy(OP_START); dolly.rotation.set(0, 0, 0); fxPivot.position.set(0, PIVOT_Y, 0); fxPivot.rotation.set(0, 0, 0);
   S.lookYaw = 0; S.lookPitch = 0;
   worker.root.position.copy(JALUR_A.getPointAt(0)); WU.uLie.value = 0; S.sebelum = null; worker.root.rotation.set(0, 0, 0); worker.pelvis.rotation.set(0, 0, 0); worker.root.visible = false;
@@ -961,9 +983,38 @@ function updatePekerja(t, dt){
   WU.uHeadY.value = h > 1.0 ? .4 * Math.sin(h * 1.3) : 0;    // menoleh kiri-kanan menahan sakit
 }
 
+const POS_REKAN = V3(2.9, 1.5, -3.6), POS_P3K = V3(6.5, 1.5, -.8), POS_PINTU = V3(1.6, 1.5, PINTU_ZC);
+function bicara(n, pos, gain){
+  const d = pos.distanceTo(dolly.position.clone().setY(pos.y));
+  return AU.putar(n, panKe(pos), (gain || 1) * Math.min(1.1, 1.6 / (1 + d * .35)));
+}
+function jadwalSuara(t){
+  const sekali = (id, w, fn) => { if (t >= w && !S.ev.has(id)){ S.ev.add(id); fn(); } };
+  const H = T_HIT, wp = worker.root.position.clone().setY(1.5);
+  // obrolan kantor di latar (makin jelas saat mendekati pintu, berhenti setelah tabrakan)
+  sekali('obrolan', 0, () => { AU.obrolan = AU.putar('obrolan-kantor', .6, 0, true); });
+  if (AU.obrolan){
+    const d = POS_PINTU.distanceTo(dolly.position.clone().setY(1.5)), diam = t > H ? clamp01(1 - (t - H) / .4) : 1;
+    AU.obrolan.g.gain.value = (.25 + .9 * clamp01(1 - d / 6)) * diam;
+    if (AU.obrolan.p) AU.obrolan.p.pan.value = panKe(POS_PINTU) * .8;
+  }
+  sekali('permisi', A_MULAI + .1, () => bicara('permisi', wp, 1.1));
+  sekali('panggil', 2.95, () => bicara('rekan-panggil', POS_REKAN, .9));
+  sekali('jawab', 3.65, () => bicara('pekerja-jawab', V3(2.4, 1.5, -1.9), 1.0));
+  sekali('teriak', H, () => bicara('teriak', wp, 1.4));
+  sekali('kaget', H + 1.45, () => bicara('rekan-kaget', POS_REKAN, 1.1));
+  sekali('tenang', H + 3.7, () => bicara('rekan-tenang', POS_REKAN, 1.0));
+  sekali('p3k', H + 5.4, () => bicara('p3k', POS_P3K, .8));
+  // rintihan berulang (bergantian 4 variasi) sampai panel edukasi tampil beberapa saat
+  if (t > H + .95 && t < CFG.waktuPanel + 9 && t >= S.nextRintih){
+    const n = 'rintih' + (S.iRintih % 4 + 1); S.iRintih++;
+    if (AU.ada(n)){ const o = bicara(n, wp, 1.2); S.nextRintih = t + (o ? o.src.buffer.duration : 3) + rand(.5, 1.2); }
+    else { AU.rintih(panKe(wp)); S.nextRintih = t + rand(1.4, 2.2); }
+  }
+}
 function updateCerita(dt){
   const t0 = S.t; S.t += dt; const t = S.t;
-  updateOperator(t, dt); updatePekerja(t, dt);
+  updateOperator(t, dt); updatePekerja(t, dt); jadwalSuara(t);
   // klimaks tabrakan
   if (t0 < T_HIT && t >= T_HIT && !S.dipukul){
     S.dipukul = true; S.hitStop = .35; flashK = 1; vigR = 1;
@@ -972,7 +1023,7 @@ function updateCerita(dt){
     lemparKertas(asal, S.hitDir.clone().multiplyScalar(S.kec * .6));
   }
   // rintihan / napas berat setelah jatuh
-  if (t > T_HIT + .8 && t < CFG.waktuPanel + 4 && t >= S.nextNapas){ S.nextNapas = t + .55; AU.napas(panKe(worker.root.position), 1); if (Math.random() < .35) AU.rintih(panKe(worker.root.position)); }
+  if (t > T_HIT + .8 && t < CFG.waktuPanel + 4 && t >= S.nextNapas){ S.nextNapas = t + .55; AU.napas(panKe(worker.root.position), .8); }
   if (t > T_HIT + .6 && S.detak < 2 && t > T_HIT + .6 + S.detak * .9){ S.detak++; AU.detak(); }
   // panel edukasi
   if (S.mode === 'run' && t >= CFG.waktuPanel){
@@ -1071,12 +1122,12 @@ async function init(){
   setLoad(.15, 'Membangun koridor & ruang kerja…');
   bangunKoridor(); bangunPintu(); bangunVestibul(); bangunKantor(); bangunCahaya();
   buatAvatarOperator(); buatKertas(); buatIndikator(); buatOverlay(); buatPanel();
-  aksiUI(); siapkanVR(); setKamera('fpv');
+  aksiUI(); siapkanVR(); setKamera('fpv'); AU.ambilFile();
   await muatPekerja();
   setLoad(1, 'Siap');
   tampilIntro();
   renderer.setAnimationLoop(loop);
   setTimeout(() => { const l = document.getElementById('loading'); l.classList.add('hide'); setTimeout(() => l.remove(), 700); }, 300);
-  window.SIM = { PANEL, klikPanel, updateKertas, updateOverlay, S, mulai, setKamera, worker, WU, renderer, scene, camera, viewCam, updateCerita, kertas };
+  window.SIM = { AU, PANEL, klikPanel, updateKertas, updateOverlay, S, mulai, setKamera, worker, WU, renderer, scene, camera, viewCam, updateCerita, kertas };
 }
 init().catch(e => { console.error(e); setStat('Terjadi error: ' + e.message, true); });
