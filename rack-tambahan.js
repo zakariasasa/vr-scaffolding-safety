@@ -15,7 +15,8 @@ window.RACK_TAMBAHAN = Object.assign({
   ukuranHook:     1.0,    // skala scaffold hook
   zHookRekan:    -1.05,   // posisi sling rekan di sepanjang beam
   zHookOperator: -0.35,   // posisi sling operator di sepanjang beam
-  dadaRekan:      1.25,   // tinggi kaitan di dada rekan (m dari kaki)
+  dadaRekan:      1.33,   // tinggi tali dada (chest strap) harness rekan (m dari kaki)
+  sembunyikanHookOperator: true, // hook operator tidak ditampilkan di depan kamera
   waktuPindah:    0.7,    // lama hook berpindah ke dada (detik)
   plank: { lebar: 0.25, panjang: 2.8, warna: '#c9ced2' }
 }, window.RACK_TAMBAHAN || {});
@@ -222,13 +223,29 @@ window.RACK_TAMBAHAN = Object.assign({
       if (!S.f) S.f = {t: 0, dari: c.fHook.position.clone()};
       S.f.t += dt;
       var yaw = F.rotation.y, fwd = V(Math.sin(yaw), 0, Math.cos(yaw)), kanan = V(-Math.cos(yaw), 0, Math.sin(yaw));
-      var dada = F.position.clone().add(V(0, C.dadaRekan - .2, 0)).addScaledVector(fwd, .15).addScaledVector(kanan, .09);
+      var dada = F.position.clone().add(V(0, C.dadaRekan - HOOK_KE_LOOP * C.ukuranHook, 0)).addScaledVector(fwd, .16).addScaledVector(kanan, .08);
       var pos = S.f.dari.clone().lerp(dada, sm(S.f.t / C.waktuPindah));
       c.fRope.step(F.position.clone().add(V(0, tinggiDR, 0)).addScaledVector(fwd, -.14), pos, dt);
       tegak(c, c.fHook, pos, false); c.fHook.rotation.y = yaw;
     } else { S.f = null; tegak(c, c.fHook, F_ANCHOR.clone().add(V(0, -.09, 0)), false); }
 
+    // hook ke-2 rekan (double lanyard) dikaitkan di tali dada kiri, bukan di pundak
+    var r2 = c.fRope;
+    if (r2 && r2.kaki2 && r2.hook2) {
+      var yw = F.rotation.y, fw = V(Math.sin(yw), 0, Math.cos(yw)), kr = V(Math.cos(yw), 0, -Math.sin(yw));
+      var p2 = F.position.clone().add(V(0, C.dadaRekan - HOOK_KE_LOOP * C.ukuranHook, 0)).addScaledVector(fw, .16).addScaledVector(kr, .08);
+      r2.parkir = false;
+      r2.kaki2.step(r2.kaki2.p[0].clone(), p2, dt);
+      tegak(c, r2.hook2, p2, false); r2.hook2.rotation.y = yw;
+    }
+
     var dipegang = c.state === 'opUnhook' && c.flags && c.t - (c.flags.uh || 0) < .8;
+    if (C.sembunyikanHookOperator) {
+      var r3 = c.oRope;
+      if (r3 && r3.hook2) r3.hook2.visible = false;           // hook ke-2 di depan operator
+      if (r3 && r3.kaki2) r3.kaki2.tampil(false);
+      if (!c.oHooked && !dipegang) { c.oHook.visible = false; return; }   // setelah dilepas
+    }
     if (!c.oHooked && !dipegang) {
       if (!S.o) S.o = {t: 0, dari: c.oHook.position.clone()};
       S.o.t += dt;
