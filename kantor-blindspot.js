@@ -28,6 +28,9 @@ const PINTU_ZC = (PINTU.zA + PINTU.zB) / 2;
 const UJUNG = { xA: -0.45, xB: 0.40, h: 2.1 };                           // pintu ujung (dinding z = KOR.z0)
 const KANTOR = { x0: KOR.x1, x1: 11, z0: -9, z1: 5, h: 2.7 };           // ruang kerja open-plan
 const VEST = { x0: -2.4, x1: 0.72, z0: -6.2, z1: KOR.z0, h: 2.65 };       // ruang di balik pintu ujung
+const LORONG = { x0: -6.2, x1: KOR.x0, zA: -3.45, zB: -2.2, h: 2.65 };       // lorong kiri di ujung koridor
+const BELAKANG = { xA: -.45, xB: .45, h: 2.1 };                            // pintu kaca di belakang operator (dinding z = KOR.z1)
+const LOBI = { x0: -1.6, x1: 1.6, z0: KOR.z1, z1: 5.6, h: 2.65 };
 const T_HIT = CFG.waktuTabrak;
 const OP_START = new THREE.Vector3(0, 0, 0.1);
 const OP_TURN = new THREE.Vector3(0, 0, PINTU_ZC);
@@ -222,7 +225,8 @@ function bangunKoridor(){
   lantai(KOR.x0, KOR.x1, KOR.z0, KOR.z1, MAT.navy, 1);
   plafon(KOR.x0, KOR.x1, KOR.z0, KOR.z1, KOR.h);
   // dinding kiri (dalam koridor menghadap +x)
-  dinding('z', KOR.x0, KOR.z0, KOR.z1, KOR.h, [], MAT.dinding, 1); plint('z', KOR.x0, KOR.z0, KOR.z1, 1);
+  dinding('z', KOR.x0, KOR.z0, KOR.z1, KOR.h, [{a: LORONG.zA, b: LORONG.zB, y0: 0, y1: 2.25}], MAT.dinding, 1);
+  plint('z', KOR.x0, KOR.z0, KOR.z1, 1, [{a: LORONG.zA, b: LORONG.zB}]);
   // dinding kanan: pintu kanan + jendela kaca buram
   const JEN = { a: -1.95, b: 1.7, y0: .95, y1: 2.12 };
   dinding('z', KOR.x1, KOR.z0, KOR.z1, KOR.h, [{a: PINTU.zA, b: PINTU.zB, y0: 0, y1: PINTU.h}, JEN], MAT.dinding, -1);
@@ -241,7 +245,8 @@ function bangunKoridor(){
   [[jw + .12, .06, JEN.y0 - .03], [jw + .12, .06, JEN.y1 + .03]].forEach(([w, h, y]) => box(.14, h, w, MAT.kusen, KOR.x1 + .03, y, jc));
   [JEN.a - .03, JEN.b + .03].forEach(z => box(.14, jh, .06, MAT.kusen, KOR.x1 + .03, jy, z));
   // dinding belakang
-  dinding('x', KOR.z1, KOR.x0, KOR.x1, KOR.h, [], MAT.dinding, -1); plint('x', KOR.z1, KOR.x0, KOR.x1, -1);
+  dinding('x', KOR.z1, KOR.x0, KOR.x1, KOR.h, [{a: BELAKANG.xA, b: BELAKANG.xB, y0: 0, y1: BELAKANG.h}], MAT.dinding, -1);
+  plint('x', KOR.z1, KOR.x0, KOR.x1, -1, [{a: BELAKANG.xA, b: BELAKANG.xB}]);
   // dinding ujung dengan pintu kaca
   dinding('x', KOR.z0, KOR.x0, KOR.x1, KOR.h, [{a: UJUNG.xA, b: UJUNG.xB, y0: 0, y1: UJUNG.h}], MAT.dinding, 1);
   plint('x', KOR.z0, KOR.x0, KOR.x1, 1, [{a: UJUNG.xA, b: UJUNG.xB}]);
@@ -250,6 +255,7 @@ function bangunKoridor(){
   box(UJUNG.xB - UJUNG.xA, KOR.h - UJUNG.h, .1, MAT.dinding, (UJUNG.xA + UJUNG.xB) / 2, (KOR.h + UJUNG.h) / 2, KOR.z0 - .05);
   // stopkontak dinding kiri
   box(.012, .08, .08, MAT.putih, KOR.x0 + .006, .32, -1.1); box(.014, .03, .012, MAT.hitamDop, KOR.x0 + .01, .32, -1.115); box(.014, .03, .012, MAT.hitamDop, KOR.x0 + .01, .32, -1.085);
+  bangunLorongKiri(); bangunPintuBelakang();
   // list plafon putih (cornice)
   box(.03, .03, KOR.z1 - KOR.z0, MAT.putih, KOR.x0 + .015, KOR.h - .015, (KOR.z0 + KOR.z1) / 2);
   box(.03, .03, KOR.z1 - KOR.z0, MAT.putih, KOR.x1 - .015, KOR.h - .015, (KOR.z0 + KOR.z1) / 2);
@@ -261,6 +267,41 @@ function bangunKoridor(){
   // CCTV dome hitam dekat pintu ujung
   [[-.12, -3.25], [.42, -3.25]].forEach(([x, z]) => { const b = new THREE.Mesh(new THREE.CylinderGeometry(.06, .06, .025, 20), MAT.putih); b.position.set(x, KOR.h - .012, z); scene.add(b);
     const d = new THREE.Mesh(new THREE.SphereGeometry(.05, 18, 10, 0, 6.3, Math.PI / 2, Math.PI / 2), MAT.layar); d.position.set(x, KOR.h - .025, z); scene.add(d); });
+}
+/* ---- lorong kiri di ujung koridor (jalur datang karyawan) ---- */
+function bangunLorongKiri(){
+  const L = LORONG;
+  lantai(L.x0, L.x1, L.zA, L.zB, MAT.navy, 1);
+  plafon(L.x0, L.x1, L.zA, L.zB, L.h);
+  dinding('x', L.zA, L.x0, L.x1, L.h, [], MAT.dinding, 1); plint('x', L.zA, L.x0, L.x1, 1);
+  dinding('x', L.zB, L.x0, L.x1, L.h, [], MAT.dinding, -1); plint('x', L.zB, L.x0, L.x1, -1);
+  dinding('z', L.x0, L.zA, L.zB, L.h, [], MAT.dinding, 1);
+  box(.02, L.h - 2.25, L.zB - L.zA, MAT.dinding, L.x1 - .01, (L.h + 2.25) / 2, (L.zA + L.zB) / 2);
+  box(.06, .04, L.zB - L.zA, MAT.putih, L.x1, 2.23, (L.zA + L.zB) / 2);
+  [-2.2, -4.6].forEach(x => { box(.3, .02, .3, MAT.lampuHangat, x, L.h - .01, (L.zA + L.zB) / 2); box(.34, .015, .34, MAT.putih, x, L.h - .006, (L.zA + L.zB) / 2); });
+  const Lp = new THREE.PointLight('#ffd7a8', 3.2, 5, 1.6); Lp.position.set(-3.2, L.h - .15, (L.zA + L.zB) / 2); scene.add(Lp);
+  // pintu kayu & papan informasi di ujung lorong kiri
+  box(.04, 2.05, .9, MAT.kayu, L.x0 + .02, 1.025, (L.zA + L.zB) / 2); box(.05, .03, .14, MAT.stainless, L.x0 + .05, 1.0, (L.zA + L.zB) / 2 + .32);
+  box(.9, .6, .02, MAT.putih, -3.4, 1.45, L.zA + .012); box(.86, .56, .01, MAT.kuning, -3.4, 1.45, L.zA + .02);
+}
+/* ---- pintu kaca di belakang operator + lobi kecil di baliknya ---- */
+function bangunPintuBelakang(){
+  const B = BELAKANG, W = B.xB - B.xA, P = LOBI;
+  [B.xA - .025, B.xB + .025].forEach(x => box(.05, B.h, .12, MAT.kusen, x, B.h / 2, KOR.z1 + .05, null, true));
+  box(W + .1, .06, .13, MAT.kusen, 0, B.h + .02, KOR.z1 + .05);
+  box(W, KOR.h - B.h, .1, MAT.dinding, 0, (KOR.h + B.h) / 2, KOR.z1 + .05);
+  const g = new THREE.Group(); g.position.set(0, 0, KOR.z1 + .05); scene.add(g);
+  const kaca = new THREE.Mesh(new THREE.PlaneGeometry(W - .02, B.h - .03), MAT.sandblast); kaca.position.y = B.h / 2; kaca.rotation.y = Math.PI; kaca.renderOrder = 2; g.add(kaca);
+  [-1, 1].forEach(sz => { const h = new THREE.Mesh(new THREE.CylinderGeometry(.013, .013, .7, 12), MAT.stainless); h.position.set(B.xB - .1, 1.0, sz * .06); g.add(h);
+    box(.018, .018, .06, MAT.stainless, B.xB - .1, 1.3, sz * .03, g); box(.018, .018, .06, MAT.stainless, B.xB - .1, .7, sz * .03, g); });
+  box(.16, .06, .03, MAT.stainless, B.xA + .09, .04, 0, g); box(.16, .06, .03, MAT.stainless, B.xA + .09, B.h - .04, 0, g);
+  box(.1, .012, .3, MAT.stainless, B.xA + .08, .006, KOR.z1 + .05);
+  // lobi di balik pintu
+  lantai(P.x0, P.x1, P.z0 + .1, P.z1, MAT.tile, 2, .001); plafon(P.x0, P.x1, P.z0 + .1, P.z1, P.h);
+  dinding('x', P.z1, P.x0, P.x1, P.h, [], MAT.dindingK, -1);
+  dinding('z', P.x0, P.z0, P.z1, P.h, [], MAT.dindingK, 1); dinding('z', P.x1, P.z0, P.z1, P.h, [], MAT.dindingK, -1);
+  box(.3, .02, .3, MAT.lampuDingin, 0, P.h - .01, 4.4);
+  const Lb = new THREE.PointLight('#eef6ff', 3, 4, 1.6); Lb.position.set(0, P.h - .2, 4.4); scene.add(Lb);
 }
 function sprinkler(x, h, z){
   const p = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, .05, 8), MAT.stainless); p.position.set(x, h - .025, z); scene.add(p);
@@ -394,13 +435,13 @@ function bangunCahaya(){
    PEKERJA (MESH STATIS TANPA RIG) + DEFORMASI VERTEX PROSEDURAL (SHADER)
    ===================================================================== */
 const WU = {   // uniform bersama untuk semua material pekerja
-  uPh: { value: 0 }, uRun: { value: 0 }, uHug: { value: 1 }, uSit: { value: 0 }, uSwing: { value: 0 },
+  uPh: { value: 0 }, uRun: { value: 0 }, uLie: { value: 0 }, uHug: { value: 1 }, uSit: { value: 0 }, uSwing: { value: 0 },
   uHipY: { value: .92 }, uShY: { value: 1.41 }, uShX: { value: .18 }, uNeckY: { value: 1.5 },
   uHeadP: { value: 0 }, uHeadY: { value: 0 }, uTwist: { value: 0 },
   uHandL: { value: V3(.57, 1.0, 0) }, uHandR: { value: V3(-.57, 1.0, 0) }
 };
 const GLSL_DEF = /* glsl */`
-uniform float uPh, uRun, uHug, uSit, uSwing, uHipY, uShY, uShX, uNeckY, uHeadP, uHeadY, uTwist;
+uniform float uPh, uRun, uLie, uHug, uSit, uSwing, uHipY, uShY, uShX, uNeckY, uHeadP, uHeadY, uTwist;
 uniform vec3 uHandL, uHandR;
 mat3 dRX(float a){ float c = cos(a), s = sin(a); return mat3(1.,0.,0., 0.,c,s, 0.,-s,c); }
 mat3 dRY(float a){ float c = cos(a), s = sin(a); return mat3(c,0.,-s, 0.,1.,0., s,0.,c); }
@@ -416,8 +457,8 @@ void dfm(inout vec3 p, inout vec3 n){
     float side = p0.x >= 0. ? 1. : -1.;
     float wl = smoothstep(uHipY + .10, uHipY - .10, p0.y) * smoothstep(0., .06, abs(p0.x));
     float sw = side * sin(uPh);
-    float hipA = mix(-.62 * uRun * sw, -1.38, uSit);
-    float kneeA = mix(uRun * (.18 + .85 * max(0., side * cos(uPh))), .1, uSit);
+    float hipA = mix(mix(-.62 * uRun * sw, -1.38, uSit), -1.05 + side * .12 * sin(uPh * .4), uLie);
+    float kneeA = mix(mix(uRun * (.18 + .85 * max(0., side * cos(uPh))), .1, uSit), 1.75, uLie);
     float kneeY = uHipY * .5;
     float wk = smoothstep(kneeY + .05, kneeY - .05, p0.y);
     mat3 K = dRX(kneeA * wk);
@@ -632,7 +673,7 @@ function updateKertas(dt, ts){
       // tumbukan dengan dinding
       const diKantor = k.p.x > KOR.x1 + .05, diPintu = k.p.z > PINTU.zA && k.p.z < PINTU.zB, diUjung = k.p.x > UJUNG.xA && k.p.x < UJUNG.xB;
       if (!diKantor){
-        if (k.p.x < KOR.x0 + .06){ k.p.x = KOR.x0 + .06; k.v.x = Math.abs(k.v.x) * .3; }
+        if (k.p.x < KOR.x0 + .06 && !(k.p.z > LORONG.zA && k.p.z < LORONG.zB)){ k.p.x = KOR.x0 + .06; k.v.x = Math.abs(k.v.x) * .3; }
         if (k.p.x > KOR.x1 - .06 && !diPintu){ k.p.x = KOR.x1 - .06; k.v.x = -Math.abs(k.v.x) * .3; }
         if (k.p.z < KOR.z0 + .06 && !diUjung && k.p.z > KOR.z0 - .1){ k.p.z = KOR.z0 + .06; k.v.z = Math.abs(k.v.z) * .3; }
       }
@@ -647,19 +688,20 @@ function updateKertas(dt, ts){
 /* ======================= INDIKATOR BAHAYA K3 ======================= */
 const indikator = new THREE.Group(); indikator.visible = false; scene.add(indikator);
 function buatIndikator(){
-  const zona = new THREE.Mesh(new THREE.PlaneGeometry(KOR.x1 - KOR.x0, 1.15), new THREE.MeshBasicMaterial({ color: '#ff2a2a', transparent: true, opacity: .28, depthWrite: false }));
-  zona.rotation.x = -Math.PI / 2; zona.position.set(0, .006, KOR.z0 + .575); indikator.add(zona);
+  const zona = new THREE.Mesh(new THREE.PlaneGeometry(KOR.x1 - KOR.x0 + 1.2, 1.15), new THREE.MeshBasicMaterial({ color: '#ff2a2a', transparent: true, opacity: .28, depthWrite: false }));
+  zona.rotation.x = -Math.PI / 2; zona.position.set(.6, .006, PINTU_ZC); indikator.add(zona);
   const tepi = new THREE.Mesh(new THREE.PlaneGeometry(KOR.x1 - KOR.x0, .9), new THREE.MeshBasicMaterial({ color: '#ffcc00', transparent: true, opacity: .22, depthWrite: false }));
-  tepi.rotation.x = -Math.PI / 2; tepi.position.set(0, .005, KOR.z0 + 1.6); indikator.add(tepi);
+  tepi.rotation.x = -Math.PI / 2; tepi.position.set(0, .005, PINTU_ZC + 1.05); indikator.add(tepi);
   const panah = (pts, warna) => { const cur = new THREE.CatmullRomCurve3(pts.map(p => V3(p[0], .02, p[1])));
     indikator.add(new THREE.Mesh(new THREE.TubeGeometry(cur, 40, .025, 6), new THREE.MeshBasicMaterial({ color: warna })));
     const end = cur.getPoint(1), dir = cur.getTangent(1); const c = new THREE.Mesh(new THREE.ConeGeometry(.08, .2, 12), new THREE.MeshBasicMaterial({ color: warna }));
     c.position.copy(end); c.quaternion.setFromUnitVectors(V3(0, 1, 0), dir); indikator.add(c); };
-  panah([[-1.3, -4.75], [-.25, -4.25], [.2, -3.72], [.45, -3.3], [.6, -2.7]], '#ff3030');
-  panah([[0, .1], [0, -1.6], [.03, -2.8], [.3, -2.93]], '#33c4ff');
+  panah([[-3.6, -2.83], [-1.4, -2.85], [0, -2.9], [.9, -2.95], [1.7, -2.6], [2.35, -1.95]], '#ffb020');
+  panah([[2.4, -1.85], [1.6, -2.55], [1.0, -2.88], [.62, -2.93]], '#ff3030');
+  panah([[0, .1], [0, -1.6], [.03, -2.8], [.26, -2.93]], '#33c4ff');
   const c = cv(512, 128), x = c.getContext('2d'); x.fillStyle = 'rgba(200,20,20,.9)'; rr(x, 4, 4, 504, 120, 24); x.fill();
   x.fillStyle = '#fff'; x.font = 'bold 54px Segoe UI, Arial'; x.textAlign = 'center'; x.fillText('⚠ BLIND SPOT', 256, 84);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: ctex(c), depthTest: false })); sp.scale.set(.56, .14, 1); sp.position.set(-.2, 1.95, KOR.z0 + 1.15); sp.renderOrder = 50; indikator.add(sp);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: ctex(c), depthTest: false })); sp.scale.set(.56, .14, 1); sp.position.set(.2, 2.0, PINTU_ZC + .6); sp.renderOrder = 50; indikator.add(sp);
 }
 
 /* ======================= OVERLAY KAMERA (vignette / flash) ======================= */
@@ -733,6 +775,8 @@ const AU = {
     const w = this.noise(.5, 'bandpass', 500, 1.4, .35, t, .03, .35); if (w) w.frequency.exponentialRampToValueAtTime(2600, t + .3);
     for (let i = 0; i < 46; i++){ const tt = t + .03 + Math.pow(Math.random(), 1.6) * 1.8; this.noise(.06, 'highpass', 2500 + Math.random() * 3000, .7, .05 + Math.random() * .12, tt, .002, .025 + Math.random() * .05, rand(-.8, .8)); }
   },
+  rintih(pan){ const C = this.ac; if (!C) return; const t = C.currentTime, f0 = rand(180, 230);
+    this.tone(f0, f0 * .7, .05, .6, 'sawtooth', t, pan); this.noise(.6, 'bandpass', 900, 2, .05, t, .1, .45, pan); },
   jatuhBadan(){ this.tone(90, 40, .7, .35, 'sine'); this.noise(.3, 'lowpass', 450, .8, .45, 0, .004, .2); },
   detak(){ const t = this.ac ? this.ac.currentTime : 0; this.tone(58, 42, .8, .18, 'sine', t); this.tone(52, 40, .6, .2, 'sine', t + .22); },
   redam(on){ if (!this.lp) return; const t = this.ac.currentTime; this.lp.frequency.cancelScheduledValues(t); this.lp.frequency.setTargetAtTime(on ? 380 : 20000, t, on ? .03 : .25); }
@@ -779,12 +823,12 @@ function gambarPanel(d, hover){
 }
 const DATA_INTRO = { h: 860, aksen: '#4fa3e0', tag: 'SIMULASI K3 VR • KANTOR DAIFUKU', judul: 'Bahaya Tabrakan di Titik Buta Koridor',
   blok: [
-    { kepala: 'SKENARIO', warna: '#7cc4ff', baris: ['Anda berjalan di koridor menuju pintu kaca ruang kerja di sebelah kanan.', 'Perhatikan sudut buta di ujung koridor dan suara di sekitar Anda.'] },
+    { kepala: 'SKENARIO', warna: '#7cc4ff', baris: ['Anda berjalan di koridor menuju pintu kaca ruang kerja di sebelah kanan.', 'Perhatikan rekan yang lalu-lalang, sudut buta di ambang pintu, dan suara di sekitar Anda.'] },
     { kepala: 'PERHATIAN', warna: '#ff6a5f', baris: ['Berisi adegan tabrakan & jatuh. Disarankan posisi duduk. Lepas headset bila pusing.'] }
   ], tombol: [{ label: 'MULAI SIMULASI', aksi: 'mulai' }] };
 const DATA_EDU = { h: 1100, aksen: '#ffb020', tag: 'EDUKASI K3 • PT DAIFUKU INDONESIA', judul: 'Bahaya Tabrakan di Titik Buta (Blind Spot) Kantor',
   blok: [
-    { kepala: 'PENYEBAB', warna: '#ff6a5f', baris: ['Berlari di koridor sempit area kantor.', 'Tumpukan dokumen di depan dada menghalangi jarak pandang.', 'Tidak berhenti dan melihat sudut buta sebelum melintas di depan pintu.'] },
+    { kepala: 'PENYEBAB', warna: '#ff6a5f', baris: ['Karyawan tergesa-gesa / berlari keluar-masuk ruang kerja.', 'Tumpukan dokumen di depan dada menghalangi jarak pandang.', 'Ambang pintu adalah titik buta: orang di dalam & di koridor tidak saling melihat, dan tidak ada yang berhenti sebelum melintas.'] },
     { kepala: 'PENCEGAHAN K3', warna: '#3ccf7a', baris: ['Dilarang berlari di area kantor, berjalanlah di sisi koridor.', 'Kurangi tumpukan dokumen; bawa dengan troli / bertahap agar pandangan tidak tertutup.', 'Berhenti sejenak & konfirmasi arah (Koe-kake) sebelum keluar-masuk pintu.', 'Pasang convex mirror di persimpangan pintu kaca & titik buta koridor.'] }
   ], tombol: [{ label: 'ULANGI SIMULASI', aksi: 'ulang' }] };
 function tampilPanel(data, pos, lihat){
@@ -807,15 +851,17 @@ function klikPanel(origin, dir, hoverOnly){
 const S = { mode: 'idle', t: 0, hitStop: 0, slow: false, kec: CFG.kecepatanLari, kamera: 'fpv', lookYaw: 0, lookPitch: 0,
   dipukul: false, jatuhBunyi: false, nextOpStep: 0, nextRunStep: 0, nextNapas: 0, phase: 0, prevStepIdx: 0, detak: 0, hitDir: V3(0, 0, 1), hitPos: V3() };
 // jalur lari karyawan: dari balik partisi kaca buram -> keluar pintu ujung -> menuju ambang pintu kanan
-const JALUR = new THREE.CatmullRomCurve3([V3(-1.9, 0, -5.25), V3(-1.1, 0, -4.8), V3(-.25, 0, -4.25), V3(.2, 0, -3.72), V3(.42, 0, -3.36), V3(.55, 0, -3.1)]);
-const JALUR_L = JALUR.getLength();
-const W_SIT = V3(.14, 0, -3.27);
+const JALUR_A = new THREE.CatmullRomCurve3([V3(-4.6, 0, -2.82), V3(-2.0, 0, -2.84), V3(-.2, 0, -2.88), V3(.9, 0, -2.95), V3(1.7, 0, -2.6), V3(2.4, 0, -1.9)]);
+const JALUR_B = new THREE.CatmullRomCurve3([V3(2.4, 0, -1.9), V3(1.6, 0, -2.55), V3(1.0, 0, -2.88), V3(.6, 0, -2.93)]);
+const JALUR_AL = JALUR_A.getLength(), JALUR_BL = JALUR_B.getLength();
+const A_MULAI = .55;                 // detik karyawan mulai muncul dari lorong kiri
+const W_REBAH = V3(.98, 0, -2.93);   // posisi pinggul saat terlentang di ambang pintu
 
 function resetCerita(){
   S.t = 0; S.hitStop = 0; S.dipukul = false; S.jatuhBunyi = false; S.nextOpStep = .35; S.nextRunStep = 1.0; S.nextNapas = 1.4; S.phase = 0; S.detak = 0;
   dolly.position.copy(OP_START); dolly.rotation.set(0, 0, 0); fxPivot.position.set(0, PIVOT_Y, 0); fxPivot.rotation.set(0, 0, 0);
   S.lookYaw = 0; S.lookPitch = 0;
-  worker.root.position.copy(JALUR.getPointAt(0)); worker.root.rotation.set(0, 0, 0); worker.pelvis.rotation.set(0, 0, 0); worker.root.visible = false;
+  worker.root.position.copy(JALUR_A.getPointAt(0)); WU.uLie.value = 0; S.sebelum = null; worker.root.rotation.set(0, 0, 0); worker.pelvis.rotation.set(0, 0, 0); worker.root.visible = false;
   if (worker.docs) worker.docs.visible = true;
   Object.assign(WU, {}); WU.uRun.value = 0; WU.uHug.value = 1; WU.uSit.value = 0; WU.uSwing.value = 0; WU.uTwist.value = 0; WU.uHeadP.value = .3; WU.uHeadY.value = 0;
   sembunyikanKertas(); vigR = 0; vigB = 0; flashK = 0; AU.redam(false);
@@ -836,9 +882,9 @@ function updateOperator(t, dt){
   else if (t < T_HIT){ const k1 = easeIO(clamp01((t - 3.5) / .6)), k2 = clamp01((t - 4.0) / (T_HIT - 4.0));
     yaw = -Math.PI / 2 * k1; P.set(OP_HIT.x * k2, 0, PINTU_ZC); bob = Math.sin(t * 9.4) * .004; }
   else {
-    const h = t - T_HIT; yaw = -Math.PI / 2 + .7 * sstep(.15, 1.1, h);
+    const h = t - T_HIT; yaw = -Math.PI / 2;
     const recoil = .15 * sstep(0, .12, h), dorong = sstep(.12, .8, h);
-    P.set(OP_HIT.x - recoil - .18 * dorong, 0, PINTU_ZC + .42 * dorong);
+    P.set(OP_HIT.x - recoil - .32 * dorong, 0, PINTU_ZC + .1 * dorong);
     // goyangan kamera (mereda 0.35 dtk)
     const A = h < .45 ? Math.exp(-h / .11) : 0;
     const sx = Math.sin(h * 83) * .03 * A, sy = Math.sin(h * 67 + 1) * .025 * A, rz = Math.sin(h * 71 + 2) * .05 * A, rx = Math.sin(h * 59) * .04 * A;
@@ -847,7 +893,7 @@ function updateOperator(t, dt){
     const bell = sstep(.15, .55, h) * (1 - sstep(.7, 1.3, h));
     const napas = h > 1.3 ? Math.sin(h * 2.4) * .006 : 0;
     fxPivot.position.set(sx, PIVOT_Y - .85 * turun + pantul + napas, sy);
-    fxPivot.rotation.set(rx + .3 * bell + .08 * sstep(.7, 1.4, h), 0, rz - .26 * bell - .07 * sstep(.7, 1.4, h));
+    fxPivot.rotation.set(rx + .42 * bell + .06 * sstep(.7, 1.4, h), 0, rz - .12 * bell - .04 * sstep(.7, 1.4, h));
     vigB = .55 * bell + .12 * sstep(.7, 1.4, h);
     if (h > .7 && !S.jatuhBunyi){ S.jatuhBunyi = true; AU.jatuhBadan(); vigR = Math.max(vigR, .6); }
   }
@@ -861,64 +907,80 @@ function updateOperator(t, dt){
   opAv.legs.forEach((L, i) => { L.rotation.x = lerp(Math.sin(t * 4.7 + i * Math.PI) * .35 * walk, -1.4, sit); });
 }
 
+function poseLari(t, dt, p, tg){
+  const R = worker.root, Pv = worker.pelvis;
+  const langkahPerDtk = 2.6 + S.kec * .14; S.phase += dt * Math.PI * langkahPerDtk;
+  R.position.set(p.x, .045 * Math.abs(Math.sin(S.phase)), p.z); R.rotation.y = Math.atan2(tg.x, tg.z);
+  Pv.rotation.set(.29, 0, .06 * Math.sin(S.phase));
+  WU.uRun.value = 1; WU.uHug.value = 1; WU.uSit.value = 0; WU.uLie.value = 0;
+  WU.uPh.value = S.phase; WU.uSwing.value = .22 * Math.sin(S.phase); WU.uTwist.value = .14 * Math.sin(S.phase);
+  WU.uHeadP.value = .34 + .04 * Math.sin(S.phase * 2); WU.uHeadY.value = .18 * Math.sin(t * 3.1);
+  if (!worker.deform){ Pv.rotation.x = .29 + .05 * Math.sin(S.phase * 2); Pv.rotation.y = .1 * Math.sin(S.phase); }
+  // langkah kaki mengikuti posisi karyawan relatif terhadap operator (kiri/kanan & jarak)
+  const idx = Math.floor(S.phase / Math.PI);
+  if (idx !== S.prevStepIdx){ S.prevStepIdx = idx; const pan = panKe(p), d = p.distanceTo(dolly.position); AU.langkahLari(pan, Math.min(1, 1.6 / (1 + d * .55))); }
+  if (t >= S.nextNapas){ S.nextNapas = t + .45; AU.napas(panKe(p), Math.min(1, 1.4 / (1 + p.distanceTo(dolly.position) * .5))); }
+}
+function panKe(p){
+  const kanan = V3(Math.cos(dolly.rotation.y), 0, -Math.sin(dolly.rotation.y));
+  const d = p.clone().sub(dolly.position); d.y = 0; const L = d.length() || 1;
+  return Math.max(-1, Math.min(1, d.dot(kanan) / L));
+}
 function updatePekerja(t, dt){
-  const R = worker.root, Pv = worker.pelvis, start = T_HIT - JALUR_L / S.kec;
-  if (t < start - .05){ R.visible = false; return; }
-  R.visible = true;
-  if (t < T_HIT){
-    const d = Math.max(0, (t - start)) * S.kec, u = clamp01(d / JALUR_L);
-    const p = JALUR.getPointAt(u), tg = JALUR.getTangentAt(u);
-    const yaw = Math.atan2(tg.x, tg.z);
-    const langkahPerDtk = 2.6 + S.kec * .14; S.phase += dt * Math.PI * langkahPerDtk;
-    R.position.set(p.x, .045 * Math.abs(Math.sin(S.phase)), p.z); R.rotation.y = yaw;
-    Pv.rotation.set(.29, 0, .06 * Math.sin(S.phase));
-    WU.uPh.value = S.phase; WU.uRun.value = Math.min(1, (t - start) * 4 + .3); WU.uHug.value = 1; WU.uSit.value = 0;
-    WU.uSwing.value = .22 * Math.sin(S.phase); WU.uTwist.value = .14 * Math.sin(S.phase);
-    WU.uHeadP.value = .34 + .04 * Math.sin(S.phase * 2); WU.uHeadY.value = .18 * Math.sin(t * 3.1);
-    S.hitDir.set(tg.x, 0, tg.z).normalize(); S.hitPos.copy(p);
-    if (!worker.deform){ Pv.rotation.x = .29 + .05 * Math.sin(S.phase * 2); Pv.rotation.y = .1 * Math.sin(S.phase); }
-    return;
+  const R = worker.root, Pv = worker.pelvis;
+  const kA = S.kec * .92, aSelesai = A_MULAI + JALUR_AL / kA, bMulai = T_HIT - JALUR_BL / S.kec;
+  // FASE A: dari lorong kiri, tergesa-gesa membawa dokumen menuju ruang kerja (masuk pintu kanan)
+  if (t < A_MULAI){ R.visible = false; return; }
+  if (t < aSelesai){
+    R.visible = true; const u = clamp01((t - A_MULAI) * kA / JALUR_AL);
+    poseLari(t, dt * .92, JALUR_A.getPointAt(u), JALUR_A.getTangentAt(u)); return;
   }
-  // ---- setelah tabrakan: terpelanting ke belakang lalu jatuh terduduk ----
-  const h = t - T_HIT, k = 1 - Math.pow(1 - clamp01(h / .55), 3);
-  R.position.set(lerp(S.hitPos.x, W_SIT.x, k), 0, lerp(S.hitPos.z, W_SIT.z, k));
-  const yaw0 = Math.atan2(S.hitDir.x, S.hitDir.z); R.rotation.y = yaw0 + .95 * k;
-  const drop = sstep(.05, .5, h), pant = h > .9 ? Math.sin(h * 7.5) : 0;
-  R.position.y = -(worker.hipY - .16) * drop + (h > .5 && h < .75 ? Math.sin(Math.PI * (h - .5) / .25) * .025 : 0);
-  const tilt = h < .3 ? lerp(.29, -.8, sstep(0, .3, h)) : lerp(-.8, -.24, sstep(.3, .9, h));
-  Pv.rotation.set(tilt + pant * .025, 0, lerp(0, .22, sstep(0, .25, h)) - .14 * sstep(.4, 1.0, h));
-  WU.uRun.value = Math.max(0, 1 - h * 6); WU.uSit.value = sstep(.05, .45, h); WU.uHug.value = lerp(1, .1, sstep(0, .25, h));
-  WU.uSwing.value = 0; WU.uTwist.value = .12 * Math.sin(h * 2) * Math.exp(-h);
-  WU.uHeadP.value = h < .5 ? lerp(.34, -.35, sstep(0, .25, h)) : lerp(-.35, .2, sstep(.5, 1.2, h)) + pant * .05;
-  WU.uHeadY.value = h > 1.2 ? .35 * Math.sin(h * 1.3) : 0;
+  // di dalam ruang kerja (tidak terlihat), lalu FASE B: keluar lagi lewat pintu kanan
+  if (t < bMulai){ R.visible = false; return; }
+  if (t < T_HIT){
+    R.visible = true; const u = clamp01((t - bMulai) * S.kec / JALUR_BL);
+    const p = JALUR_B.getPointAt(u), tg = JALUR_B.getTangentAt(u);
+    poseLari(t, dt, p, tg); S.hitDir.set(tg.x, 0, tg.z).normalize(); S.hitPos.copy(p); return;
+  }
+  // ---- setelah tabrakan: terdorong ke belakang, jatuh TERLENTANG, menahan sakit ----
+  R.visible = true;
+  const h = t - T_HIT, k = 1 - Math.pow(1 - clamp01(h / .6), 3);
+  R.position.set(lerp(S.hitPos.x, W_REBAH.x, k), 0, lerp(S.hitPos.z, W_REBAH.z, k));
+  R.rotation.y = Math.atan2(S.hitDir.x, S.hitDir.z) + .12 * k;
+  const jatuh = h < .12 ? lerp(.29, -.25, h / .12) : lerp(-.25, -Math.PI / 2, Math.pow(clamp01((h - .12) / .45), 1.7));
+  const landing = h > .57 && h < .8 ? Math.sin(Math.PI * (h - .57) / .23) * .05 : 0;
+  const geliat = h > 1.0 ? Math.sin(h * 1.7) : 0, napas = h > 1.0 ? Math.sin(h * 7.2) : 0;
+  Pv.rotation.set(jatuh + landing * .6 + napas * .015, 0, .1 * geliat * sstep(1, 1.6, h));
+  R.position.y = -(worker.hipY - .14) * sstep(.05, .57, h) + landing;
+  WU.uRun.value = Math.max(0, 1 - h * 6); WU.uSit.value = 0; WU.uSwing.value = 0;
+  WU.uLie.value = sstep(.55, 1.1, h);                       // lutut terangkat seperti menahan sakit
+  WU.uPh.value = h * 2.2;                                    // lutut bergoyang pelan
+  WU.uHug.value = lerp(1, .75, sstep(0, .3, h));              // tangan memegangi dada / perut
+  WU.uTwist.value = .1 * geliat;
+  WU.uHeadP.value = h < .6 ? lerp(.34, -.4, sstep(0, .3, h)) : .25 + .06 * napas;   // kepala terangkat sedikit, meringis
+  WU.uHeadY.value = h > 1.0 ? .4 * Math.sin(h * 1.3) : 0;    // menoleh kiri-kanan menahan sakit
 }
 
 function updateCerita(dt){
   const t0 = S.t; S.t += dt; const t = S.t;
   updateOperator(t, dt); updatePekerja(t, dt);
-  // suara langkah lari: kiri (-1) -> tengah (0), makin keras
-  if (t < T_HIT && t >= S.nextRunStep){
-    const k = clamp01((t - 1.0) / (T_HIT - 1.0)); S.nextRunStep += 1 / (2.6 + S.kec * .14);
-    AU.langkahLari(-1 + k, .2 + .8 * Math.pow(k, 1.6));
-  }
-  if (t < T_HIT && t >= S.nextNapas){ const k = clamp01((t - 1.0) / (T_HIT - 1.0)); S.nextNapas += .48; AU.napas(-1 + k, .3 + .7 * k); }
   // klimaks tabrakan
   if (t0 < T_HIT && t >= T_HIT && !S.dipukul){
     S.dipukul = true; S.hitStop = .35; flashK = 1; vigR = 1;
     AU.benturan(); AU.redam(true); AU.detak();
-    const asal = new THREE.Vector3(); if (worker.docs){ worker.docs.getWorldPosition(asal); worker.docs.visible = false; } else asal.set(.24, 1.2, -3.2);
+    const asal = new THREE.Vector3(); if (worker.docs){ worker.docs.getWorldPosition(asal); worker.docs.visible = false; } else asal.set(.6, 1.2, PINTU_ZC);
     lemparKertas(asal, S.hitDir.clone().multiplyScalar(S.kec * .6));
   }
-  // terengah-engah setelah jatuh
-  if (t > T_HIT + .8 && t < CFG.waktuPanel + 3 && t >= S.nextNapas){ S.nextNapas = t + .5; AU.napas(-.25, .9); }
+  // rintihan / napas berat setelah jatuh
+  if (t > T_HIT + .8 && t < CFG.waktuPanel + 4 && t >= S.nextNapas){ S.nextNapas = t + .55; AU.napas(panKe(worker.root.position), 1); if (Math.random() < .35) AU.rintih(panKe(worker.root.position)); }
   if (t > T_HIT + .6 && S.detak < 2 && t > T_HIT + .6 + S.detak * .9){ S.detak++; AU.detak(); }
   // panel edukasi
   if (S.mode === 'run' && t >= CFG.waktuPanel){
     S.mode = 'edu';
     const cp = new THREE.Vector3(); camera.getWorldPosition(cp);
     const q = new THREE.Quaternion(); camera.getWorldQuaternion(q); _e.setFromQuaternion(q, 'YXZ');
-    const fwd = V3(-Math.sin(_e.y), 0, -Math.cos(_e.y));
-    const pos = cp.clone().addScaledVector(fwd, 1.15); pos.y = Math.max(cp.y + .1, .95);
+    const fwd = V3(-Math.sin(_e.y), 0, -Math.cos(_e.y)), kanan = V3(Math.cos(_e.y), 0, -Math.sin(_e.y));
+    const pos = cp.clone().addScaledVector(fwd, 1.2).addScaledVector(kanan, -.35); pos.y = Math.max(cp.y + .25, 1.1);
     tampilPanel(DATA_EDU, pos, cp);
   }
 }
