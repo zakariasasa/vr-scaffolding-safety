@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulasi K3 VR - Bahaya Tabrakan di Titik Buta Kantor</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0d1a28;font-family:"Segoe UI",Roboto,Arial,sans-serif}
+  canvas{display:block}
+  #ui{position:fixed;left:14px;top:14px;z-index:20;width:290px;background:rgba(13,26,40,.88);color:#e8eef4;
+      border:1px solid #2c4058;border-radius:14px;padding:14px 14px 12px;font-size:13px;box-shadow:0 8px 30px rgba(0,0,0,.35);
+      transition:transform .3s,opacity .3s}
+  #ui.tutup{transform:translateX(-330px);opacity:0;pointer-events:none}
+  #ui h1{margin:0 0 2px;font-size:15px}
+  #ui small{color:#9fb2c6;letter-spacing:1.5px;font-size:10px}
+  #ui .grp{margin-top:12px}
+  #ui .lbl{color:#9fb2c6;font-size:11px;margin-bottom:5px;letter-spacing:.5px}
+  #ui button{font:inherit;cursor:pointer;border:0;border-radius:9px;padding:8px 10px;background:#2b3f55;color:#fff}
+  #ui button:hover{background:#3a5572}
+  #ui button.on{background:#ffb020;color:#16202b;font-weight:700}
+  #ui .utama{width:100%;padding:11px;background:#ffb020;color:#16202b;font-weight:800;font-size:14px}
+  #ui .utama:hover{background:#ffd060}
+  #ui .row{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  #ui input[type=range]{width:100%}
+  #ui .stat{margin-top:10px;padding:8px 10px;border-radius:9px;background:#13263a;font-size:12px;line-height:1.45}
+  #ui .stat.warn{background:#5a3a08;color:#ffe2a8}
+  #ui .hint{margin-top:8px;color:#7f93a8;font-size:11px;line-height:1.5}
+  #buka{position:fixed;left:14px;top:14px;z-index:19;display:none}
+  #buka button{font:inherit;cursor:pointer;border:0;border-radius:9px;padding:8px 12px;background:rgba(13,26,40,.85);color:#fff}
+  #cctv{position:fixed;inset:0;pointer-events:none;z-index:10;display:none;color:#fff;font:600 14px Consolas,monospace;
+        text-shadow:0 0 4px #000}
+  #cctv .tl{position:absolute;left:330px;top:18px}
+  #cctv .tr{position:absolute;right:22px;top:18px;color:#ff4a4a}
+  #cctv .br{position:absolute;right:22px;bottom:18px}
+  #cctv::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.035) 0 1px,transparent 1px 3px)}
+  #loading{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;color:#fff;
+           background:linear-gradient(160deg,#0b1622,#122336 55%,#0d1a28);transition:opacity .6s}
+  #loading.hide{opacity:0;pointer-events:none}
+  #loading .card{text-align:center;width:min(420px,86vw)}
+  #loading .bar{height:8px;background:#1d3550;border-radius:6px;overflow:hidden;margin-top:14px}
+  #loading .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4fa3e0,#f2b705);transition:width .25s}
+  #VRButton, button[id="VRButton"]{z-index:30 !important}
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="loading"><div class="card">
+  <small style="letter-spacing:2px;color:#9fb2c6">SIMULASI K3 VR &bull; KANTOR</small>
+  <h2 style="margin:8px 0 4px">Bahaya Tabrakan di Titik Buta</h2>
+  <div id="ldTxt" style="color:#b8c7d6;font-size:13px">Menyiapkan koridor kantor&hellip;</div>
+  <div class="bar"><i id="ldBar"></i></div>
+</div></div>
+
+<div id="buka"><button type="button" id="btnBuka">&#9776; Kontrol</button></div>
+<div id="ui">
+  <small>SIMULASI K3 VR &bull; PT DAIFUKU INDONESIA</small>
+  <h1>Tabrakan di Titik Buta Kantor</h1>
+  <div class="grp"><button type="button" class="utama" id="btnMulai">&#9654; MULAI KEJADIAN</button></div>
+  <div class="grp">
+    <div class="lbl">MODE KAMERA</div>
+    <div class="row">
+      <button type="button" data-cam="fpv" class="on">Operator (FPV)</button>
+      <button type="button" data-cam="cctv">CCTV Koridor</button>
+      <button type="button" data-cam="side">Samping Pintu</button>
+      <button type="button" data-cam="orbit">Orbit Bebas</button>
+    </div>
+  </div>
+  <div class="grp row">
+    <button type="button" id="btnSlow">Slow-Motion 0.25x</button>
+    <button type="button" id="btnInd">Indikator Bahaya</button>
+  </div>
+  <div class="grp">
+    <div class="lbl">KECEPATAN LARI KARYAWAN: <b id="spdVal">3.6</b> m/s</div>
+    <input type="range" id="spd" min="2.2" max="6" step="0.1" value="3.6">
+  </div>
+  <div id="stat" class="stat">Memuat model pekerja&hellip;</div>
+  <div class="hint">Tombol: <b>Spasi</b> mulai/ulangi &bull; <b>1-4</b> kamera &bull; <b>S</b> slow-mo &bull; <b>I</b> indikator &bull; <b>H</b> sembunyikan panel<br>FPV laptop: tahan &amp; geser mouse untuk melihat sekeliling.</div>
+  <div class="grp"><button type="button" id="btnTutup" style="width:100%">Sembunyikan panel (H)</button></div>
+</div>
+<div id="cctv"><div class="tl">CAM-02 &bull; KORIDOR LT.2</div><div class="tr">&#9679; REC</div><div class="br" id="cctvTime"></div></div>
+
+<script type="module" src="./kantor-blindspot.js"></script>
+</body>
+</html>
