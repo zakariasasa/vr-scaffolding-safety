@@ -1,10 +1,11 @@
 /* =====================================================================
-   RACK-TAMBAHAN.JS  -  Perbaikan Modul 03 (rack.html)   V3
+   RACK-TAMBAHAN.JS  -  Perbaikan Modul 03 (rack.html)   V4
    ---------------------------------------------------------------------
    1. Sling webbing kuning (girth hitch) di beam + scaffold hook baja
-      digantung di loop sling (sesuai referensi desain)
-   2. Setelah dilepas, hook dikaitkan ke tali DADA body harness
+   2. Setelah dilepas, hook dikaitkan ke tali DADA body harness rekan,
+      menempel pada tulang dada sehingga ikut setiap gerakan pekerja
    3. Pijakan grating diganti METAL PLANK berlubang (galvanis)
+   4. Lanyard operator (hook, absorber merah) tidak tampil di depan kamera
 
    CARA PASANG: di rack.html, tepat SEBELUM </body>, SESUDAH lanyard.js:
        <script src="rack-tambahan.js"></script>
@@ -16,8 +17,10 @@ window.RACK_TAMBAHAN = Object.assign({
   zHookRekan:    -1.05,   // posisi sling rekan di sepanjang beam
   zHookOperator: -0.35,   // posisi sling operator di sepanjang beam
   dadaRekan:      1.33,   // tinggi tali dada (chest strap) harness rekan (m dari kaki)
-  sembunyikanHookOperator: true, // hook operator tidak ditampilkan di depan kamera
+  majuDada:       0.12,   // jarak hook ke depan dari tengah badan (m)
+  lebarDada:      0.08,   // jarak hook ke kiri/kanan dari tengah dada (m)
   waktuPindah:    0.7,    // lama hook berpindah ke dada (detik)
+  sembunyikanLanyardOperator: true,  // hook & absorber operator tidak tampil di depan kamera
   plank: { lebar: 0.25, panjang: 2.8, warna: '#c9ced2' }
 }, window.RACK_TAMBAHAN || {});
 
@@ -38,53 +41,48 @@ window.RACK_TAMBAHAN = Object.assign({
   }
 
   /* ================= SCAFFOLD HOOK ================= */
-  var E = 0.11;                         // tinggi mata hook di atas ujung tali (selongsong)
-  var HOOK_KE_LOOP = E + 0.155 - 0.028; // jarak ujung tali -> sisi dalam lengkung atas (m, skala 1)
+  var E = 0.11;
+  var HOOK_KE_LOOP = E + 0.155 - 0.028;
   var MH = {
     alu:   new T.MeshStandardMaterial({color: '#8e959b', metalness: .85, roughness: .33}),
     gelap: new T.MeshStandardMaterial({color: '#5d6369', metalness: .85, roughness: .4}),
     rivet: new T.MeshStandardMaterial({color: '#d5d9dc', metalness: .95, roughness: .2})
   };
-  (function () {                        // selongsong tali (lilitan benang krem)
+  (function () {
     var c = cv(64, 128), x = c.getContext('2d'); x.fillStyle = '#bba57f'; x.fillRect(0, 0, 64, 128);
     for (var y = 0; y < 128; y += 4) { x.fillStyle = 'rgba(90,70,40,.35)'; x.fillRect(0, y, 64, 1); }
     MH.sleeve = new T.MeshStandardMaterial({map: tex(c), roughness: .9});
   })();
   function ext(shape, mat, d) {
     var g = new T.ExtrudeGeometry(shape, {depth: d, bevelEnabled: true, bevelThickness: .003, bevelSize: .003, bevelSegments: 2, curveSegments: 28});
-    g.translate(0, 0, -d / 2); var m = new T.Mesh(g, mat); m.castShadow = true; return m;
+    g.translate(0, 0, -d / 2); return new T.Mesh(g, mat);
   }
   function buatHook() {
     var g = new T.Group(), inner = new T.Group(); g.add(inner);
-    inner.rotation.y = Math.PI / 2;     // bidang hook menghadap operator, tegak lurus loop sling
+    inner.rotation.y = Math.PI / 2;
     inner.scale.setScalar(C.ukuranHook);
     var cy = E + .155;
-    // badan "C" (punggung + lengkung + ujung)
     var s = new T.Shape();
     s.moveTo(-.024, E + .03); s.lineTo(-.046, cy - .01);
     s.absarc(0, cy, .046, Math.PI, -.45, true);
     s.absarc(0, cy, .028, -.45, Math.PI, false);
     s.lineTo(-.028, cy - .01); s.lineTo(-.006, E + .04); s.closePath();
     inner.add(ext(s, MH.alu, .012));
-    // rumah bawah (housing)
     var h = new T.Shape();
     h.moveTo(-.026, E); h.lineTo(.018, E); h.lineTo(.02, E + .06); h.quadraticCurveTo(.0, E + .075, -.024, E + .05); h.closePath();
     inner.add(ext(h, MH.alu, .016));
-    // tuas pengaman di punggung
     var lv = new T.Mesh(new T.BoxGeometry(.012, .085, .02), MH.gelap); lv.position.set(-.038, E + .095, 0); lv.rotation.z = -.2; inner.add(lv);
-    // gate (tuas pengunci) dari housing ke ujung hook
     var gate = new T.Group(); gate.position.set(.014, E + .058, 0); inner.add(gate);
     var tip = V(.028 * Math.cos(-.45), cy + .028 * Math.sin(-.45), 0), d = tip.sub(gate.position), L = d.length();
     var gb = new T.Mesh(new T.BoxGeometry(.014, L, .015), MH.gelap);
     gb.position.set(d.x / 2, d.y / 2, 0); gb.rotation.z = Math.atan2(-d.x, d.y); gate.add(gb);
-    for (var i = 0; i < 4; i++) {        // gerigi pegangan gate
+    for (var i = 0; i < 4; i++) {
       var r = new T.Mesh(new T.BoxGeometry(.017, .004, .017), MH.alu);
       r.position.set(d.x * (.2 + i * .12), d.y * (.2 + i * .12), 0); r.rotation.z = gb.rotation.z; gate.add(r);
     }
     [[-.008, E + .02], [.014, E + .058], [-.034, E + .12]].forEach(function (p) {
       var rv = new T.Mesh(new T.CylinderGeometry(.0045, .0045, .026, 12), MH.rivet); rv.rotation.x = Math.PI / 2; rv.position.set(p[0], p[1], 0); inner.add(rv);
     });
-    // mata swivel + selongsong tali
     var eye = new T.Mesh(new T.TorusGeometry(.011, .0045, 8, 16), MH.alu); eye.position.set(-.004, E - .006, 0); inner.add(eye);
     var sl = new T.Mesh(new T.CylinderGeometry(.013, .015, E - .02, 14), MH.sleeve); sl.position.set(-.004, (E - .02) / 2, 0); inner.add(sl);
     g.gate = gate;
@@ -104,7 +102,6 @@ window.RACK_TAMBAHAN = Object.assign({
     return tex(c);
   }
   var MW = null;
-  /* pita pipih mengikuti kurva: lebar searah fungsi arahLebar(p) */
   function pita(pts, lebar, tebal, arahLebar, tutup) {
     var crv = new T.CatmullRomCurve3(pts, !!tutup), N = Math.max(24, pts.length * 10), Lp = crv.getLength();
     var pos = [], uv = [], idx = [];
@@ -129,37 +126,31 @@ window.RACK_TAMBAHAN = Object.assign({
     var g = new T.Group(), L = C.panjangSling, w = .046, th = .004;
     g.position.set(RA.x1, H + C.tinggiBeam, z); W.add(g);
     var Z = function () { return V(0, 0, 1); }, Y = function () { return V(0, 1, 0); };
-    // lilitan 2 lapis melewati atas beam (beam ±0.035 x ±0.08)
     [-.024, .024].forEach(function (dz, i) {
       var r = i ? 1.0 : 1.06;
       g.add(pita([V(.018, -.15, dz), V(.044 * r, -.095, dz), V(.043 * r, .0, dz), V(.036 * r, .086 * r, dz), V(0, .094 * r, dz),
                   V(-.036 * r, .086 * r, dz), V(-.043 * r, .0, dz), V(-.044 * r, -.095, dz), V(-.018, -.15, dz)], w, th, Z));
     });
-    // simpul girth hitch (pita melingkar di bawah beam, 2 lilitan)
     [0, 1].forEach(function (k) {
       var y0 = -.15 - k * .028, pts = [];
       for (var a = 0; a < 14; a++) { var t = a / 14 * Math.PI * 2; pts.push(V(Math.cos(t) * .028, y0 + Math.sin(t * 2) * .004, Math.sin(t) * .05)); }
       g.add(pita(pts, .032, th, Y, true));
     });
-    // dua lapis strap turun + loop bawah (U)
     var yTop = -.19, yU = -L + .03;
     var pts = [V(-.006, yTop, 0), V(-.007, (yTop + yU) / 2, .003), V(-.009, yU + .02, 0), V(-.016, yU, 0),
                V(-.01, yU - .02, 0), V(0, yU - .026, 0), V(.01, yU - .02, 0), V(.016, yU, 0), V(.009, yU + .02, 0), V(.007, (yTop + yU) / 2, -.003), V(.006, yTop, 0)];
     g.add(pita(pts, w * .92, th, Z));
-    // label hitam
     var lc = cv(64, 128), lx = lc.getContext('2d'); lx.fillStyle = '#1e1f21'; lx.fillRect(0, 0, 64, 128);
     lx.fillStyle = '#9aa0a6'; for (var r2 = 14; r2 < 118; r2 += 10) lx.fillRect(10, r2, 30 + (r2 % 3) * 7, 3);
-    var lab = new T.Mesh(new T.BoxGeometry(.006, .075, .042), [new T.MeshStandardMaterial({color: '#1e1f21'}), new T.MeshStandardMaterial({color: '#1e1f21'}),
-      new T.MeshStandardMaterial({color: '#1e1f21'}), new T.MeshStandardMaterial({color: '#1e1f21'}), new T.MeshStandardMaterial({color: '#1e1f21'}), new T.MeshStandardMaterial({color: '#1e1f21'})]);
-    lab.material[1] = new T.MeshStandardMaterial({map: tex(lc), roughness: .7});
+    var hitam = new T.MeshStandardMaterial({color: '#1e1f21'});
+    var lab = new T.Mesh(new T.BoxGeometry(.006, .075, .042), [hitam, new T.MeshStandardMaterial({map: tex(lc), roughness: .7}), hitam, hitam, hitam, hitam]);
     lab.position.set(-.011, yTop - .07, 0); g.add(lab);
-    g.loopBawah = yU - .026 + th / 2;   // sisi dalam bawah loop (lokal)
+    g.traverse(function (o) { o.frustumCulled = false; });
     return g;
   }
 
-  /* titik kait (ujung tali di bawah hook) dihitung dari sling */
-  var yLoop = H + C.tinggiBeam - C.panjangSling + .004 + .002;
-  var yKait = yLoop - HOOK_KE_LOOP * C.ukuranHook + 0.09;   // +0.09: rack.html menurunkan hook 0.09
+  var yLoop = H + C.tinggiBeam - C.panjangSling + .006;
+  var yKait = yLoop - HOOK_KE_LOOP * C.ukuranHook + 0.09;
   F_ANCHOR.set(RA.x1, yKait, C.zHookRekan);
   O_ANCHOR.set(RA.x1, yKait, C.zHookOperator);
 
@@ -211,55 +202,86 @@ window.RACK_TAMBAHAN = Object.assign({
     });
   }
 
+  /* ================= TITIK KAIT DI DADA (menempel tulang dada) ================= */
+  var DADA = null, _q = new T.Quaternion(), _qb = new T.Quaternion();
+  function tulangDada(F) {
+    if (!F.rig || !window.GERAKAN) return null;
+    var L = GERAKAN.lengkapi(F.rig);
+    return (L.spines && L.spines.length) ? L.spines[L.spines.length - 1] : (L.head && L.head.parent) || null;
+  }
+  function siapkanDada(F) {
+    if (DADA && DADA.model === F.model) return DADA;
+    var bone = tulangDada(F); if (!bone) return null;
+    var R = F.rig, simpan = R.bones.map(function (b) { return b.quaternion.clone(); }), y0 = R.root.position.y;
+    R.bones.forEach(function (b, i) { b.quaternion.copy(R.rest[i]); });
+    if (R._baseY !== undefined) R.root.position.y = R._baseY;
+    F.updateMatrixWorld(true);
+    var yaw = F.rotation.y, fwd = V(Math.sin(yaw), 0, Math.cos(yaw)), kanan = V(-Math.cos(yaw), 0, Math.sin(yaw));
+    var qHook = new T.Quaternion().setFromAxisAngle(V(0, 1, 0), yaw + Math.PI / 2);   // bidang hook menghadap depan pekerja
+    bone.getWorldQuaternion(_qb);
+    var rel = _qb.clone().invert().multiply(qHook);
+    var buat = function (k) {
+      var p = F.position.clone().add(V(0, C.dadaRekan - HOOK_KE_LOOP * C.ukuranHook, 0)).addScaledVector(fwd, C.majuDada).addScaledVector(kanan, k * C.lebarDada);
+      return {lokal: bone.worldToLocal(p), rel: rel};
+    };
+    DADA = {model: F.model, bone: bone, kanan: buat(1), kiri: buat(-1)};
+    R.bones.forEach(function (b, i) { b.quaternion.copy(simpan[i]); });
+    R.root.position.y = y0; F.updateMatrixWorld(true);
+    return DADA;
+  }
+  function titikDada(F, sisi) {
+    var D = siapkanDada(F);
+    if (!D) {   // cadangan tanpa tulang
+      var yaw = F.rotation.y, fwd = V(Math.sin(yaw), 0, Math.cos(yaw)), kn = V(-Math.cos(yaw), 0, Math.sin(yaw));
+      return {pos: F.position.clone().add(V(0, C.dadaRekan - HOOK_KE_LOOP * C.ukuranHook, 0)).addScaledVector(fwd, C.majuDada).addScaledVector(kn, (sisi === 'kanan' ? 1 : -1) * C.lebarDada),
+              quat: new T.Quaternion().setFromAxisAngle(V(0, 1, 0), yaw + Math.PI / 2)};
+    }
+    D.bone.updateWorldMatrix(true, false);
+    var t = D[sisi];
+    return {pos: D.bone.localToWorld(t.lokal.clone()), quat: D.bone.getWorldQuaternion(new T.Quaternion()).multiply(t.rel)};
+  }
+
   /* ================= HOOK: di sling / pindah ke dada ================= */
-  var S = {f: null, o: null}, _cp = V(0, 0, 0), _d = V(0, 0, 0);
+  var S = {f: null}, _cp = V(0, 0, 0);
   function tegak(c, h, pos, buka) { c.placeHook(h, pos, pos.clone().add(V(0, -.3, 0)), buka); h.quaternion.identity(); }
+  function sembunyikanOperator(c) {
+    var r = c.oRope; if (!r) return;
+    ['abs', 'karabiner', 'webA', 'webB', 'hook2'].forEach(function (k) { if (r[k]) r[k].visible = false; });
+    if (r.kaki2) r.kaki2.tampil(false);
+    if (!c.oHooked) { c.oHook.visible = false; if (r.kaki1) r.kaki1.tampil(false); else if (r.mesh && r.mesh.isObject3D) r.mesh.visible = false; }
+  }
   function pascaTick(c, dms) {
     var dt = Math.min(dms || 16, 50) / 1000, F = c.friend, R = c.rig && c.rig.object3D;
     if (!F || !R) return;
     var tinggiDR = (typeof A !== 'undefined' && A.pekerja && A.pekerja.tinggiDRing) || 1.32;
+    var yaw = F.rotation.y, fwd = V(Math.sin(yaw), 0, Math.cos(yaw));
+    var fDring = F.position.clone().add(V(0, tinggiDR, 0)).addScaledVector(fwd, -.14);
 
+    // ----- hook utama rekan -----
     if (!c.fHooked) {
-      if (!S.f) S.f = {t: 0, dari: c.fHook.position.clone()};
+      if (!S.f) S.f = {t: 0, dari: c.fHook.position.clone(), qDari: c.fHook.quaternion.clone()};
       S.f.t += dt;
-      var yaw = F.rotation.y, fwd = V(Math.sin(yaw), 0, Math.cos(yaw)), kanan = V(-Math.cos(yaw), 0, Math.sin(yaw));
-      var dada = F.position.clone().add(V(0, C.dadaRekan - HOOK_KE_LOOP * C.ukuranHook, 0)).addScaledVector(fwd, .16).addScaledVector(kanan, .08);
-      var pos = S.f.dari.clone().lerp(dada, sm(S.f.t / C.waktuPindah));
-      c.fRope.step(F.position.clone().add(V(0, tinggiDR, 0)).addScaledVector(fwd, -.14), pos, dt);
-      tegak(c, c.fHook, pos, false); c.fHook.rotation.y = yaw;
+      var tk = titikDada(F, 'kanan'), k = sm(S.f.t / C.waktuPindah);
+      var pos = S.f.dari.clone().lerp(tk.pos, k);
+      c.fRope.step(fDring, pos, dt);
+      c.fHook.position.copy(pos); c.fHook.quaternion.copy(S.f.qDari).slerp(tk.quat, k);
     } else { S.f = null; tegak(c, c.fHook, F_ANCHOR.clone().add(V(0, -.09, 0)), false); }
 
-    // hook ke-2 rekan (double lanyard) dikaitkan di tali dada kiri, bukan di pundak
+    // ----- hook ke-2 rekan (double lanyard) selalu di dada kiri -----
     var r2 = c.fRope;
     if (r2 && r2.kaki2 && r2.hook2) {
-      var yw = F.rotation.y, fw = V(Math.sin(yw), 0, Math.cos(yw)), kr = V(Math.cos(yw), 0, -Math.sin(yw));
-      var p2 = F.position.clone().add(V(0, C.dadaRekan - HOOK_KE_LOOP * C.ukuranHook, 0)).addScaledVector(fw, .16).addScaledVector(kr, .08);
+      var tk2 = titikDada(F, 'kiri');
       r2.parkir = false;
-      r2.kaki2.step(r2.kaki2.p[0].clone(), p2, dt);
-      tegak(c, r2.hook2, p2, false); r2.hook2.rotation.y = yw;
+      r2.kaki2.step(r2.kaki2.p[0].clone(), tk2.pos, dt);
+      r2.hook2.position.copy(tk2.pos); r2.hook2.quaternion.copy(tk2.quat);
     }
 
-    var dipegang = c.state === 'opUnhook' && c.flags && c.t - (c.flags.uh || 0) < .8;
-    if (C.sembunyikanHookOperator) {
-      var r3 = c.oRope;
-      if (r3 && r3.hook2) r3.hook2.visible = false;           // hook ke-2 di depan operator
-      if (r3 && r3.kaki2) r3.kaki2.tampil(false);
-      if (!c.oHooked && !dipegang) { c.oHook.visible = false; return; }   // setelah dilepas
-    }
-    if (!c.oHooked && !dipegang) {
-      if (!S.o) S.o = {t: 0, dari: c.oHook.position.clone()};
-      S.o.t += dt;
-      c.cam.object3D.getWorldPosition(_cp);
-      c.cam.object3D.getWorldDirection(_d); _d.negate(); _d.y = 0;
-      if (_d.lengthSq() < 1e-6) _d.set(0, 0, -1); _d.normalize();
-      var kn = V(-_d.z, 0, _d.x);
-      var dadaO = _cp.clone().add(V(0, -.68, 0)).addScaledVector(_d, .24).addScaledVector(kn, .14);
-      var posO = S.o.dari.clone().lerp(dadaO, sm(S.o.t / C.waktuPindah));
-      c.oRope.step(V(_cp.x, R.position.y + 1.25, _cp.z).add(V(.2, 0, .12)), posO, dt);
-      tegak(c, c.oHook, posO, false); c.oHook.rotation.y = Math.atan2(_d.x, _d.z) + Math.PI / 2;
-    } else if (c.oHooked) {
-      S.o = null;
-      tegak(c, c.oHook, O_ANCHOR.clone().add(V(0, -.09, 0)), c.state === 'opUnhook' && c.unhookK > .35);
+    // ----- operator -----
+    if (c.oHooked) tegak(c, c.oHook, O_ANCHOR.clone().add(V(0, -.09, 0)), c.state === 'opUnhook' && c.unhookK > .35);
+    if (C.sembunyikanLanyardOperator) {
+      var dipegang = c.state === 'opUnhook' && c.flags && c.t - (c.flags.uh || 0) < .8;
+      sembunyikanOperator(c);
+      if (dipegang && !c.oHooked) c.oHook.visible = true;     // tetap terlihat saat masih di tangan
     }
   }
 
@@ -277,12 +299,12 @@ window.RACK_TAMBAHAN = Object.assign({
     buatSling(c.world, C.zHookRekan); buatSling(c.world, C.zHookOperator);
     c.fHook = gantiHook(c.fHook); c.oHook = gantiHook(c.oHook);
     if (!c.fHook.parent) c.world.add(c.fHook); if (!c.oHook.parent) c.world.add(c.oHook);
-    [c.fRope, c.oRope].forEach(function (r) { if (r && r.hook2) r.hook2 = gantiHook(r.hook2); });   // hook ke-2 (lanyard.js)
+    [c.fRope, c.oRope].forEach(function (r) { if (r && r.hook2) r.hook2 = gantiHook(r.hook2); });
     var asli = c.tick;
     c.tick = function (t, d) { asli.call(c, t, d); try { pascaTick(c, d); } catch (e) { console.error(e); } };
     var reset = c.reset;
-    c.reset = function () { S.f = S.o = null; return reset.apply(c, arguments); };
-    console.log('[RACK-TAMBAHAN] sling webbing + scaffold hook, hook ke dada harness, metal plank aktif');
+    c.reset = function () { S.f = null; return reset.apply(c, arguments); };
+    console.log('[RACK-TAMBAHAN] V4: hook menempel di dada (ikut tulang), lanyard operator disembunyikan, metal plank aktif');
   }
 
   window.RACK_TAMBAHAN_API = {buatHook: buatHook, buatSling: buatSling};
