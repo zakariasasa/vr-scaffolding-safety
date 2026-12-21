@@ -1,9 +1,18 @@
 /* =====================================================================
-   RACK-TAMBAHAN.JS  -  Perbaikan Modul 03 (rack.html)
+   RACK-TAMBAHAN.JS  -  Perbaikan Modul 03 (rack.html) - VERSI REVISI
    ---------------------------------------------------------------------
-   1. Hook dikaitkan ke SLING webbing kuning yang dililit di BEAM rack
-   2. Setelah dilepas, hook dikaitkan ke tali DADA body harness
-   3. Pijakan grating diganti METAL PLANK berlubang (galvanis)
+   Pembaruan Visual Webbing Sling & Hook Body Harness (Sesuai Referensi):
+   1. Sling Webbing Kuning: 
+      - Lilitan Girth Hitch kotak presisi mengikuti penampang beam,
+        bukan bentuk elips, lengkap dengan simpul jerat (choke knot).
+      - Tekstur weave nilon kuning dengan pola jahitan bar-tack hitam
+        silang (box-X stitch), jahitan penguat ganda, dan label inspeksi.
+      - Loop bawah diperkuat tempat hook menggantung.
+   2. Hook Body Harness:
+      - Desain Scaffold Hook / Snap Hook baja galvanis besar (double-action)
+        dengan tuas pengunci di punggung, gerendel pegas, dan pin poros.
+      - Sambungan lanyard tali anyaman putih dengan selongsong jahitan (whipping).
+   3. Pijakan grating diganti METAL PLANK berlubang (galvanis).
 
    CARA PASANG: di rack.html, tepat SEBELUM </body>, SESUDAH lanyard.js:
        <script src="rack-tambahan.js"></script>
@@ -34,43 +43,276 @@ window.RACK_TAMBAHAN = Object.assign({
   }
 
   /* ---------- 1. titik kait: di bawah sling pada beam ---------- */
-  // titik tali = beam - sling - panjang hook ; +0.09 karena rack.html menurunkan hook 0.09
   var yKait = H + C.tinggiBeam - C.panjangSling - C.panjangHook + 0.09;
   F_ANCHOR.set(RA.x1, yKait, C.zHookRekan);
   O_ANCHOR.set(RA.x1, yKait, C.zHookOperator);
 
-  /* ---------- 1b. sling webbing kuning (girth hitch) ---------- */
+  /* ---------- 1b. tekstur webbing sling nilon kuning ---------- */
   function teksturSling() {
-    var c = document.createElement('canvas'); c.width = 64; c.height = 256;
-    var x = c.getContext('2d'); x.fillStyle = '#f2c81e'; x.fillRect(0, 0, 64, 256);
-    for (var i = 0; i < 64; i += 4) { x.fillStyle = 'rgba(160,120,0,.18)'; x.fillRect(i, 0, 1, 256); }
-    x.fillStyle = '#2a2a2a';
-    [9, 55].forEach(function (px) { for (var y = 0; y < 256; y += 12) x.fillRect(px - 1, y, 3, 7); });
-    var t = new T.CanvasTexture(c); if ('colorSpace' in t) t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; return t;
+    var c = document.createElement('canvas'); c.width = 128; c.height = 512;
+    var x = c.getContext('2d');
+    
+    // Warna dasar kuning cerah polyester webbing
+    x.fillStyle = '#eec217'; x.fillRect(0, 0, 128, 512);
+    
+    // Serat tenun nilon vertikal halus
+    for (var i = 0; i < 128; i += 3) {
+      x.fillStyle = (i % 6 === 0) ? 'rgba(140,105,0,0.18)' : 'rgba(255,235,100,0.14)';
+      x.fillRect(i, 0, 1.5, 512);
+    }
+    
+    // Garis tepi tenunan nilon (border webbing)
+    x.fillStyle = '#b89004';
+    x.fillRect(0, 0, 8, 512); x.fillRect(120, 0, 8, 512);
+    x.fillStyle = '#222222';
+    x.fillRect(7, 0, 2, 512); x.fillRect(119, 0, 2, 512);
+    
+    // Pola jahitan bar-tack penguat hitam (heavy-duty zig-zag & cross box)
+    x.fillStyle = '#181818';
+    x.strokeStyle = '#181818';
+    x.lineWidth = 2.5;
+
+    // Jahitan zig-zag penguat pada strip
+    for (var y = 20; y < 490; y += 14) {
+      x.beginPath();
+      x.moveTo(22, y); x.lineTo(106, y + 6);
+      x.lineTo(22, y + 12); x.stroke();
+    }
+    
+    // Area jahitan bar-tack hitam tebal (box stitching) di zona sambungan
+    for (var b = 60; b <= 380; b += 110) {
+      x.fillStyle = 'rgba(15,15,15,0.92)';
+      x.fillRect(20, b, 88, 38);
+      // Detail benang silang bar-tack
+      x.strokeStyle = '#ddcc33'; x.lineWidth = 2;
+      x.beginPath();
+      x.moveTo(22, b + 2); x.lineTo(106, b + 36);
+      x.moveTo(106, b + 2); x.lineTo(22, b + 36);
+      x.stroke();
+    }
+
+    // Label Inspeksi Keselamatan (Safety Inspection Tag)
+    x.fillStyle = '#ffffff'; x.fillRect(14, 210, 100, 65);
+    x.strokeStyle = '#1a3a68'; x.lineWidth = 1.5; x.strokeRect(15, 211, 98, 63);
+    x.fillStyle = '#1a3a68'; x.fillRect(15, 211, 98, 14);
+    
+    x.fillStyle = '#ffffff'; x.font = 'bold 8px Arial'; x.fillText('WEBBING SLING', 22, 221);
+    x.fillStyle = '#181818'; x.font = '6px Arial';
+    x.fillText('EN 354 / CE 0120', 20, 236);
+    x.fillText('CAP: 22 kN / 100 kg', 20, 246);
+    x.fillText('DATE: 2025 - INSP OK', 20, 256);
+    x.fillText('SERIAL: WS-24089', 20, 266);
+
+    var t = new T.CanvasTexture(c);
+    if ('colorSpace' in t) t.colorSpace = T.SRGBColorSpace;
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    return t;
   }
+
   var MSL = null;
+
+  /* ---------- 1c. pembuatan webbing sling (girth hitch) ---------- */
   function buatSling(W, z) {
-    if (!MSL) MSL = new T.MeshStandardMaterial({map: teksturSling(), roughness: .85, side: T.DoubleSide});
+    if (!MSL) MSL = new T.MeshStandardMaterial({map: teksturSling(), roughness: .82, metalness: 0.05, side: T.DoubleSide});
     var g = new T.Group(), L = C.panjangSling;
     g.position.set(RA.x1, H + C.tinggiBeam, z); W.add(g);
-    [0, .05].forEach(function (dz) {                       // lilitan 2 lapis di beam
-      var sh = new T.Shape(); sh.absellipse(0, 0, .065, .11, 0, Math.PI * 2);
-      var hole = new T.Path(); hole.absellipse(0, 0, .055, .1, 0, Math.PI * 2, true); sh.holes.push(hole);
-      var ring = new T.Mesh(new T.ExtrudeGeometry(sh, {depth: .045, bevelEnabled: false, curveSegments: 24}), MSL);
-      ring.position.z = dz - .045; g.add(ring);
+
+    // 1. Lilitan pembungkus beam persegi (penampang balok beam rack)
+    // Dimensi beam: lebar ~0.11m, tinggi ~0.16m
+    var bW = 0.125, bH = 0.165, rCorner = 0.015, tebal = 0.007, lebarStrap = 0.048;
+    
+    var sh = new T.Shape();
+    sh.moveTo(-bW/2 + rCorner, bH/2);
+    sh.lineTo(bW/2 - rCorner, bH/2);
+    sh.quadraticCurveTo(bW/2, bH/2, bW/2, bH/2 - rCorner);
+    sh.lineTo(bW/2, -bH/2 + rCorner);
+    sh.quadraticCurveTo(bW/2, -bH/2, bW/2 - rCorner, -bH/2);
+    sh.lineTo(-bW/2 + rCorner, -bH/2);
+    sh.quadraticCurveTo(-bW/2, -bH/2, -bW/2, -bH/2 + rCorner);
+    sh.lineTo(-bW/2, bH/2 - rCorner);
+    sh.quadraticCurveTo(-bW/2, bH/2, -bW/2 + rCorner, bH/2);
+
+    var hole = new T.Path();
+    var iW = bW - tebal*2, iH = bH - tebal*2, ir = rCorner - tebal*0.5;
+    hole.moveTo(-iW/2 + ir, iH/2);
+    hole.lineTo(iW/2 - ir, iH/2);
+    hole.quadraticCurveTo(iW/2, iH/2, iW/2, iH/2 - ir);
+    hole.lineTo(iW/2, -iH/2 + ir);
+    hole.quadraticCurveTo(iW/2, -iH/2, iW/2 - ir, -iH/2);
+    hole.lineTo(-iW/2 + ir, -iH/2);
+    hole.quadraticCurveTo(-iW/2, -iH/2, -iW/2, -iH/2 + ir);
+    hole.lineTo(-iW/2, iH/2 - ir);
+    hole.quadraticCurveTo(-iW/2, iH/2, -iW/2 + ir, iH/2);
+    sh.holes.push(hole);
+
+    // Extrude lilitan ganda pada beam (girth hitch wrap)
+    [0, 0.045].forEach(function (dz) {
+      var extGeom = new T.ExtrudeGeometry(sh, {depth: lebarStrap, bevelEnabled: false, curveSegments: 24});
+      var ring = new T.Mesh(extGeom, MSL);
+      ring.position.z = dz - lebarStrap * 0.5;
+      g.add(ring);
     });
-    var knot = new T.Mesh(new T.BoxGeometry(.07, .06, .05), MSL); knot.position.set(0, -.13, 0); knot.rotation.z = .25; g.add(knot);
-    var len = L - .2;
-    [-.012, .012].forEach(function (dx, i) {               // dua strap turun
-      var m = MSL.clone(); m.map = MSL.map.clone(); m.map.needsUpdate = true; m.map.repeat.set(1, len * 4);
-      var st = new T.Mesh(new T.BoxGeometry(.045, len, .006), m);
-      st.position.set(dx, -.16 - len / 2, i ? .004 : -.004); st.rotation.z = i ? .03 : -.03; g.add(st);
+
+    // 2. Simpul pengikat / jeratan (girth hitch choke knot) tepat di bawah beam
+    var knot = new T.Group();
+    var knotBase = new T.Mesh(new T.BoxGeometry(0.085, 0.055, 0.065), MSL);
+    knotBase.position.set(0, -bH/2 - 0.015, 0);
+    knot.add(knotBase);
+
+    // Overlap strap horizontal lilitan simpul
+    var knotWrap = new T.Mesh(new T.BoxGeometry(0.095, 0.03, 0.075), MSL);
+    knotWrap.position.set(0, -bH/2 - 0.035, 0);
+    knotWrap.rotation.z = 0.12;
+    knot.add(knotWrap);
+    g.add(knot);
+
+    // 3. Badan strap turun (dobel strap / folded webbing)
+    var yStart = -bH/2 - 0.04;
+    var yEnd = -L + 0.025;
+    var len = Math.abs(yStart - yEnd);
+
+    [-0.011, 0.011].forEach(function (dx, i) {
+      var m = MSL.clone(); m.map = MSL.map.clone(); m.map.needsUpdate = true;
+      m.map.repeat.set(1, len * 3);
+      var strap = new T.Mesh(new T.BoxGeometry(lebarStrap, len, 0.007), m);
+      strap.position.set(dx, yStart - len / 2, i ? 0.003 : -0.003);
+      strap.rotation.z = i ? 0.015 : -0.015;
+      g.add(strap);
     });
-    var lab = new T.Mesh(new T.BoxGeometry(.05, .08, .012), new T.MeshStandardMaterial({color: '#2b2b2b', roughness: .8}));
-    lab.position.set(0, -.16 - len * .45, 0); g.add(lab);
-    var loop = new T.Mesh(new T.TorusGeometry(.03, .012, 8, 18), MSL); loop.position.set(0, -L + .02, 0); loop.scale.set(1, 1.3, .5); g.add(loop);
+
+    // Jahitan penguat tebal (bar-tack reinforcement)
+    var btMat = new T.MeshStandardMaterial({color: '#1a1a1a', roughness: 0.9});
+    var bt1 = new T.Mesh(new T.BoxGeometry(lebarStrap * 0.95, 0.05, 0.018), btMat);
+    bt1.position.set(0, yStart - 0.035, 0);
+    g.add(bt1);
+
+    var bt2 = new T.Mesh(new T.BoxGeometry(lebarStrap * 0.95, 0.04, 0.018), btMat);
+    bt2.position.set(0, yStart - len * 0.4, 0);
+    g.add(bt2);
+
+    // 4. Label Inspeksi Keamanan (Safety tag)
+    var tagMat = new T.MeshStandardMaterial({
+      color: '#ffffff',
+      roughness: 0.8,
+      metalness: 0.0
+    });
+    var tag = new T.Mesh(new T.BoxGeometry(0.038, 0.055, 0.012), tagMat);
+    tag.position.set(0, yStart - len * 0.65, 0.006);
+    g.add(tag);
+
+    // 5. Loop bawah tempat menggantung hook (reinforced eye loop)
+    var eyeShape = new T.Shape();
+    eyeShape.absellipse(0, 0, 0.028, 0.042, 0, Math.PI * 2);
+    var eyeHole = new T.Path();
+    eyeHole.absellipse(0, 0, 0.018, 0.028, 0, Math.PI * 2, true);
+    eyeShape.holes.push(eyeHole);
+
+    var loopGeom = new T.ExtrudeGeometry(eyeShape, {depth: 0.018, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.001, curveSegments: 20});
+    var loop = new T.Mesh(loopGeom, MSL);
+    loop.position.set(0, yEnd - 0.015, -0.009);
+    g.add(loop);
+
     g.traverse(function (o) { o.frustumCulled = false; });
     return g;
+  }
+
+  /* ---------- 1d. Pembuatan Scaffold Hook Baja Galvanis (Double-Action) ---------- */
+  function remodelHook(hookGroup) {
+    if (!hookGroup) return;
+    // Bersihkan anak mesh lama bawaan rack.html
+    while (hookGroup.children.length > 0) {
+      hookGroup.remove(hookGroup.children[0]);
+    }
+
+    var matSteel = new T.MeshStandardMaterial({
+      color: '#b2b8bd',
+      metalness: 0.88,
+      roughness: 0.24,
+      side: T.DoubleSide
+    });
+    var matLanyard = new T.MeshStandardMaterial({
+      color: '#eaeaea',
+      roughness: 0.85,
+      metalness: 0.05
+    });
+    var matStitch = new T.MeshStandardMaterial({
+      color: '#2a2a2a',
+      roughness: 0.9
+    });
+
+    // 1. Badan & Lengkungan Scaffold Hook
+    var hShape = new T.Shape();
+    hShape.moveTo(0, 0);
+    hShape.quadraticCurveTo(0.04, 0.01, 0.052, 0.04);   // lengkung bawah dekat mata
+    hShape.quadraticCurveTo(0.065, 0.11, 0.058, 0.17);  // punggung (spine) bawah
+    hShape.quadraticCurveTo(0.045, 0.25, 0.01, 0.285);  // puncak lengkungan atas
+    hShape.quadraticCurveTo(-0.03, 0.295, -0.055, 0.24); // hidung kait (nose tip)
+    hShape.lineTo(-0.062, 0.20);                        // ujung hidung
+    hShape.lineTo(-0.042, 0.185);                       // dalam hidung
+    hShape.quadraticCurveTo(-0.022, 0.245, 0.008, 0.235);
+    hShape.quadraticCurveTo(0.032, 0.19, 0.03, 0.12);   // dalam punggung
+    hShape.quadraticCurveTo(0.028, 0.05, 0.012, 0.02);
+    hShape.lineTo(0, 0);
+
+    var hookMesh = new T.Mesh(
+      new T.ExtrudeGeometry(hShape, {depth: 0.022, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.003, curveSegments: 24}),
+      matSteel
+    );
+    hookMesh.position.set(-0.014, -0.05, -0.011);
+    hookGroup.add(hookMesh);
+
+    // 2. Mata kait (eyelet) bagian bawah
+    var eye = new T.Mesh(new T.TorusGeometry(0.018, 0.007, 12, 24), matSteel);
+    eye.position.set(-0.014, -0.05, 0);
+    eye.rotation.x = Math.PI / 2;
+    hookGroup.add(eye);
+
+    // Pin pivot mata kait
+    var pin = new T.Mesh(new T.CylinderGeometry(0.005, 0.005, 0.026, 12), matSteel);
+    pin.position.set(-0.014, -0.05, 0);
+    pin.rotation.x = Math.PI / 2;
+    hookGroup.add(pin);
+
+    // 3. Tuas pengunci punggung & Gerendel Depan (Double-Action Gate)
+    var gate = new T.Group();
+    var gateBody = new T.Mesh(new T.BoxGeometry(0.012, 0.135, 0.014), matSteel);
+    gateBody.position.set(-0.036, 0.11, 0);
+    gateBody.rotation.z = -0.34;
+    gate.add(gateBody);
+
+    // Mekanisme engsel gerendel
+    var hinge = new T.Mesh(new T.CylinderGeometry(0.006, 0.006, 0.018, 12), matSteel);
+    hinge.position.set(-0.02, 0.045, 0);
+    hinge.rotation.x = Math.PI / 2;
+    gate.add(hinge);
+    hookGroup.add(gate);
+
+    // Tuas rilis belakang di punggung (back locking lever)
+    var lever = new T.Mesh(new T.BoxGeometry(0.011, 0.145, 0.016), matSteel);
+    lever.position.set(0.043, 0.095, 0);
+    lever.rotation.z = 0.11;
+    hookGroup.add(lever);
+
+    // 4. Selongsong anyaman putih (whipped protective sleeve) di bawah mata hook
+    var sleeve = new T.Mesh(new T.CylinderGeometry(0.013, 0.013, 0.065, 16), matLanyard);
+    sleeve.position.set(-0.014, -0.085, 0);
+    hookGroup.add(sleeve);
+
+    // Jahitan hitam/warna penguat pada selongsong pelindung
+    [-0.012, 0.0, 0.012].forEach(function (dy) {
+      var ring = new T.Mesh(new T.TorusGeometry(0.0135, 0.002, 8, 16), matStitch);
+      ring.position.set(-0.014, -0.085 + dy, 0);
+      ring.rotation.x = Math.PI / 2;
+      hookGroup.add(ring);
+    });
+
+    // 5. Tali Lanyard anyaman putih yang tersambung ke bawah
+    var ropeGeom = new T.CylinderGeometry(0.009, 0.009, 0.18, 12);
+    var rope = new T.Mesh(ropeGeom, matLanyard);
+    rope.position.set(-0.014, -0.19, 0);
+    hookGroup.add(rope);
+
+    hookGroup.traverse(function (o) { o.frustumCulled = false; });
   }
 
   /* ---------- 3. metal plank ---------- */
@@ -95,6 +337,7 @@ window.RACK_TAMBAHAN = Object.assign({
     var t = new T.CanvasTexture(c); if ('colorSpace' in t) t.colorSpace = T.SRGBColorSpace;
     t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; return t;
   }
+
   function pasangPlank(c) {
     var W = c.world;
     W.traverse(function (o) { var p = o.isMesh && o.geometry && o.geometry.parameters;
@@ -169,13 +412,20 @@ window.RACK_TAMBAHAN = Object.assign({
     c.world.traverse(function (o) { var p = o.isMesh && o.geometry && o.geometry.type === 'TorusGeometry' && o.geometry.parameters;
       if (p && Math.abs(p.radius - .07) < 1e-3 && Math.abs(p.tube - .018) < 1e-3) hapus.push(o); });
     hapus.forEach(function (o) { o.parent.remove(o); });
+    
     pasangPlank(c);
-    buatSling(c.world, C.zHookRekan); buatSling(c.world, C.zHookOperator);
+    buatSling(c.world, C.zHookRekan); 
+    buatSling(c.world, C.zHookOperator);
+
+    // Tingkatkan visual model hook rekan dan operator ke model Scaffold Hook
+    remodelHook(c.fHook);
+    remodelHook(c.oHook);
+
     var asli = c.tick;
     c.tick = function (t, d) { asli.call(c, t, d); try { pascaTick(c, d); } catch (e) { console.error(e); } };
     var reset = c.reset;
     c.reset = function () { S.f = S.o = null; return reset.apply(c, arguments); };
-    console.log('[RACK-TAMBAHAN] sling di beam, hook ke dada harness, metal plank aktif');
+    console.log('[RACK-TAMBAHAN] sling di beam (girth hitch), scaffold hook diperbarui, metal plank aktif');
   }
 
   var coba = 0, tm = setInterval(function () {
